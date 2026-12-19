@@ -2,9 +2,14 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Image version to publish, e.g. 0.1.0"
+        required: true
 
 permissions:
   contents: read
@@ -22,7 +27,7 @@ jobs:
 
   image:
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -38,7 +43,12 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Version from tag
         id: ver
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
+          case "$v" in *[!0-9.]*|"") echo "bad version: $v"; exit 1;; esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build and push (amd64 + arm64)
         uses: docker/build-push-action@v6
         with:
