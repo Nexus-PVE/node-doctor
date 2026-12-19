@@ -39,9 +39,17 @@ NODE_HOST=192.168.1.99 DATA_DIR=./data python3 -m nodedoctor.server   # then ope
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `NODE_HOST` | `host.docker.internal` | Where the node's ports can be reached |
+| `NODE_HOST` | `host.docker.internal` | Where the node's ports can be reached. Works for a node on the same computer on Windows, macOS and Linux (on Linux without `host.docker.internal`, the app falls back to the Docker bridge gateway). For a node on another computer, use its LAN IP. |
 | `CHECK_INTERVAL` | `60` | Seconds between checks (minimum 15) |
 | `AI_MODE` | `rules` | `rules` or `openai` |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | empty | Any OpenAI-compatible endpoint |
 | `ALERT_WEBHOOK_URL` | empty | https ntfy, Discord or Slack webhook for down/recovered alerts |
 | `PUBLIC_HORIZON_URL` | `https://api.mainnet.minepi.com` | Public reference ledger |
+
+## Platforms and troubleshooting
+
+Pi Node runs on Windows, macOS and Linux, and so does Node Doctor (image built for amd64 and arm64).
+
+- **"Can't reach your node at X"**: the Node address is wrong or the node is stopped. Fix the address in the app's Config and restart it.
+- **Pi Desktop says "Docker isn't running" on macOS while Docker works in Terminal**: Docker Desktop was installed per user. In Docker Desktop, Settings > Advanced, choose "System" for the CLI tools and turn on "Allow the default Docker socket to be used", then restart Pi Desktop.
+- **Peer counts**: incoming and outgoing connection counts are only on stellar-core's admin port (11626), which the Pi Node keeps internal because it also accepts control commands. Node Doctor does not ask you to open it.

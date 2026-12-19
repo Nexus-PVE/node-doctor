@@ -19,9 +19,16 @@ function renderStatus(s) {
   const r = s.report;
   $("score").dataset.level = r.level;
   $("score-num").textContent = r.level === "unknown" ? "--" : r.score;
-  $("headline").textContent = HEAD[r.level] || HEAD.unknown;
+  $("headline").textContent = r.unreachable ? "Can't reach your node" : (HEAD[r.level] || HEAD.unknown);
+  if (s.interval) {
+    const every = s.interval % 60 === 0
+      ? (s.interval === 60 ? "every minute" : `every ${s.interval / 60} minutes`)
+      : `every ${s.interval} seconds`;
+    $("sub").textContent = `Is your Pi Node healthy? Checked ${every}, read-only.`;
+  }
   const parts = [];
-  if (r.lag !== null && r.lag !== undefined) parts.push(`${r.lag} ledgers behind`);
+  if (r.node) parts.push(`node ${r.node}`);
+  if (r.lag !== null && r.lag !== undefined) parts.push(`${r.lag} ${r.lag === 1 ? "ledger" : "ledgers"} behind`);
   if (s.uptime_24h !== null) {
     const fullDay = (s.monitored_seconds || 0) >= 23 * 3600;
     parts.push(`healthy ${s.uptime_24h}% ${fullDay ? "of the last 24 h" : "since monitoring started"}`);
@@ -38,10 +45,42 @@ function renderStatus(s) {
     li.append(d);
     ul.append(li);
   }
+  renderDetails(r);
   $("ai-mode").textContent = s.ai === "ai"
     ? "Uses the AI model you chose at install. Only the check results above are sent."
     : "Uses built-in advice. Pick an AI model in the install settings for a fuller explanation.";
   $("version").textContent = `v${s.version}`;
+}
+
+function ago(sec) {
+  if (sec < 90) return `${sec} s ago`;
+  if (sec < 5400) return `${Math.round(sec / 60)} min ago`;
+  return `${Math.round(sec / 3600)} h ago`;
+}
+
+function renderDetails(r) {
+  const i = r.info || {};
+  const rows = [];
+  if (r.node) rows.push(["Node address", r.node]);
+  if (i.last_close_age_s !== undefined) rows.push(["Last ledger closed", ago(i.last_close_age_s)]);
+  if (i.protocol !== undefined) {
+    let v = String(i.protocol);
+    if (i.network_protocol !== undefined) v += i.network_protocol === i.protocol ? " (same as mainnet)" : ` (mainnet: ${i.network_protocol})`;
+    rows.push(["Protocol version", v]);
+  }
+  if (i.ingest_lag !== undefined) rows.push(["Horizon ingest lag", `${i.ingest_lag} ${i.ingest_lag === 1 ? "ledger" : "ledgers"}`]);
+  if (i.peers_in !== undefined) rows.push(["Connections", `${i.peers_in} incoming, ${i.peers_out} outgoing`]);
+  else if (i.peers_authenticated !== undefined) rows.push(["Connected peers", String(i.peers_authenticated)]);
+  if (i.peers_pending !== undefined) rows.push(["Pending peers", String(i.peers_pending)]);
+  if (i.core_state) rows.push(["Core state", i.core_state]);
+  if (i.peers_error) rows.push(["Peer details", i.peers_error]);
+  if (i.core_version) rows.push(["Core version", i.core_version]);
+  if (i.horizon_version) rows.push(["Horizon version", i.horizon_version]);
+  const dl = $("details");
+  dl.replaceChildren();
+  for (const [k, v] of rows) dl.append(el("dt", {}, k), el("dd", {}, v));
+  $("details-card").hidden = rows.length === 0;
+  $("peers-note").hidden = i.peers_in !== undefined || i.peers_authenticated !== undefined;
 }
 
 function renderChart(samples) {

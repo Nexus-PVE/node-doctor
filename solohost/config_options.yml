@@ -14,8 +14,9 @@ fields:
     required: true
     default: host.docker.internal
     help: >
-      Leave as host.docker.internal if the node runs on this computer.
-      If it runs on another computer, enter that computer's local IP address, for example 192.168.1.20.
+      Leave as host.docker.internal if the node runs on this computer (Windows, macOS or Linux).
+      If it runs on another computer, enter that computer's local IP address, for example 192.168.1.20,
+      and allow TCP ports 31401 to 31403 in that computer's firewall.
     env_comment: Where the Pi Node's ports (31401, 31402, 31403) can be reached.
   - name: CHECK_INTERVAL
     label: How often to check
@@ -62,6 +63,27 @@ fields:
     visible_if:
       field: AI_MODE
       in: [openai]
+  - name: PEER_DETAILS
+    label: Peer details (advanced)
+    type: select
+    default: "off"
+    help: >
+      Show incoming and outgoing connections. This needs the node's stellar-core admin port (11626),
+      which is closed by default. That port also accepts control commands, so only open it to this
+      computer, never to the internet. Node Doctor only reads /info and /peers.
+    options:
+      - value: "off"
+        label: "Off (recommended)"
+      - value: "on"
+        label: "On, I have opened the admin port safely"
+  - name: CORE_ADMIN_URL
+    label: Core admin URL
+    type: text
+    default: http://host.docker.internal:11626
+    help: Address of the node's stellar-core admin port, for example http://192.168.1.20:11626.
+    visible_if:
+      field: PEER_DETAILS
+      in: ["on"]
   - name: ALERT_WEBHOOK_URL
     label: Alert link (optional)
     type: password

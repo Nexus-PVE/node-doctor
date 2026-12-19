@@ -9,7 +9,7 @@
 <body>
 <header>
   <h1>Node Doctor</h1>
-  <p class="sub">Is your Pi Node healthy? Checked every minute, read-only.</p>
+  <p class="sub" id="sub">Is your Pi Node healthy? Checked every minute, read-only.</p>
 </header>
 <main>
   <section class="hero card" aria-live="polite">
@@ -24,6 +24,13 @@
   <section class="card">
     <h2>Checks</h2>
     <ul id="checks" class="checks"></ul>
+  </section>
+
+  <section class="card" id="details-card" hidden>
+    <h2>Node details</h2>
+    <dl id="details" class="details"></dl>
+    <p class="muted" id="peers-note">Incoming and outgoing connections are on the node's private admin port, which is
+      closed by default. Advanced users can turn on "Peer details" in the app's settings.</p>
   </section>
 
   <section class="card">

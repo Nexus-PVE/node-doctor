@@ -202,3 +202,66 @@ class ConfigTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class V012Test(unittest.TestCase):
+    def test_unreachable_says_so(self):
+        r = checks.run_checks(CFG, fake_fetch(horizon_up=False), down, now=1)
+        self.assertTrue(r.unreachable)
+        self.assertEqual(r.node, "node")
+        self.assertIn("Can't reach your node at node", r.checks[0].detail)
+        d = doctor.rule_diagnosis(r.to_dict())
+        self.assertIn("can't reach", d["summary"])
+
+    def test_reachable_node_not_flagged(self):
+        r = checks.run_checks(CFG, fake_fetch(), down, now=1)
+        self.assertFalse(r.unreachable)
+
+    def test_singular_ledger(self):
+        r = checks.run_checks(CFG, fake_fetch(local=1002, public=1003), up, now=1)
+        self.assertIn("1 ledger behind", r.checks[0].detail)
+
+    def test_node_info(self):
+        root = {"core_version": "v19", "horizon_version": "2.27", "current_protocol_version": 28,
+                "history_latest_ledger_closed_at": "2026-12-19T14:00:00Z",
+                "core_latest_ledger": 10, "ingest_latest_ledger": 8}
+        info = checks.node_info(root, {"current_protocol_version": 28}, 1797688805.0)
+        self.assertEqual(info["protocol"], 28)
+        self.assertEqual(info["network_protocol"], 28)
+        self.assertEqual(info["ingest_lag"], 2)
+        self.assertEqual(info["last_close_age_s"], 5)
+
+
+class LinuxFallbackTest(unittest.TestCase):
+    def test_gateway_parse(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write("Iface\tDestination\tGateway\nEth0\t00000000\t010011AC\t0003\n")
+        self.assertEqual(server.default_gateway(f.name), "172.17.0.1")
+
+    def test_resolve_falls_back(self):
+        def nores(h):
+            raise OSError("no")
+        self.assertEqual(server.resolve_node("host.docker.internal", nores, lambda: "172.17.0.1"), "172.17.0.1")
+        self.assertEqual(server.resolve_node("host.docker.internal", lambda h: "1.2.3.4", lambda: "x"),
+                         "host.docker.internal")
+        self.assertEqual(server.resolve_node("192.168.1.99", nores, lambda: "x"), "192.168.1.99")
+
+
+class PeerDetailsTest(unittest.TestCase):
+    def test_peers_only_reads_info_and_peers(self):
+        calls = []
+        def fetch(url, t):
+            calls.append(url)
+            if url.endswith("/info"):
+                return {"info": {"state": "Synced!", "peers": {"authenticated_count": 22, "pending_count": 1}}}
+            return {"authenticated_peers": {"inbound": [{"address": "203.0.113.9:31402"}] * 15, "outbound": [{"address": "b"}] * 7}}
+        p = checks.core_peers("http://node:11626/", fetch, 1)
+        self.assertEqual((p["peers_in"], p["peers_out"], p["peers_authenticated"]), (15, 7, 22))
+        self.assertEqual(calls, ["http://node:11626/info", "http://node:11626/peers"])
+        self.assertNotIn("203.0.113.9", json.dumps(p))
+
+    def test_off_by_default(self):
+        self.assertEqual(server.load_config({"CORE_ADMIN_URL": "http://x:11626"})["core_admin_url"], "")
+        self.assertEqual(server.load_config({"PEER_DETAILS": "on", "CORE_ADMIN_URL": "http://x:11626"})
+                         ["core_admin_url"], "http://x:11626")
+        self.assertEqual(checks.core_peers("", None, 1), {})

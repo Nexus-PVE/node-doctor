@@ -47,7 +47,21 @@ SYSTEM_PROMPT = (
 )
 
 
+UNREACHABLE_STEPS = [
+    "Open Pi Desktop on the computer that runs the node and confirm the node shows as running.",
+    "In Node Doctor's settings, set Node address to that computer's local IP address "
+    "(for example 192.168.1.20), or leave host.docker.internal if the node runs on this computer.",
+    "Save, restart Node Doctor, then press Check now.",
+    "If the node is on another computer, allow TCP ports 31401 to 31403 in that computer's firewall.",
+]
+
+
 def rule_diagnosis(report: dict) -> dict:
+    if report.get("unreachable"):
+        where = report.get("node") or "the configured address"
+        return {"summary": f"Node Doctor can't reach your node at {where}. This is usually a wrong "
+                           "Node address or a stopped node, not a problem with the node itself.",
+                "steps": UNREACHABLE_STEPS, "source": "rules"}
     steps: list[str] = []
     problems = [c for c in report.get("checks", []) if c["status"] in ("warn", "fail")]
     for c in problems:

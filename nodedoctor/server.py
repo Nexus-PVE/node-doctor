@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import socket
 import threading
 import time
 from http import HTTPStatus
@@ -18,18 +19,47 @@ from . import alerts, checks, doctor
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.1.1"
+VERSION = "0.1.2"
+
+
+def default_gateway(route_file: str = "/proc/net/route") -> str:
+    """The container's default gateway (the Docker host on a Linux bridge network), or ''."""
+    try:
+        with open(route_file) as f:
+            for line in f.readlines()[1:]:
+                parts = line.split()
+                if len(parts) > 2 and parts[1] == "00000000":
+                    g = int(parts[2], 16)
+                    return ".".join(str((g >> s) & 255) for s in (0, 8, 16, 24))
+    except OSError:
+        pass
+    return ""
+
+
+def resolve_node(node: str, resolve=socket.gethostbyname, gateway=default_gateway) -> str:
+    """Docker Desktop (Windows, macOS) defines host.docker.internal; plain Docker on Linux
+    often does not. In that case fall back to the bridge gateway, which is the host."""
+    if node != "host.docker.internal":
+        return node
+    try:
+        resolve(node)
+        return node
+    except OSError:
+        return gateway() or node
 
 
 def load_config(env: dict | None = None) -> dict:
     e = os.environ if env is None else env
     node = e.get("NODE_HOST", "host.docker.internal").strip()
+    if env is None:
+        node = resolve_node(node)
     cfg = {
         "horizon_url": e.get("NODE_HORIZON_URL") or (f"http://{node}:31401" if node else ""),
         "history_url": e.get("NODE_HISTORY_URL")
         or (f"http://{node}:31403/.well-known/stellar-history.json" if node else ""),
         "peer_host": e.get("NODE_PEER_HOST", node),
         "peer_port": int(e.get("NODE_PEER_PORT", "31402") or 31402),
+        "core_admin_url": e.get("CORE_ADMIN_URL", "").strip() if e.get("PEER_DETAILS", "off") == "on" else "",
         "public_url": e.get("PUBLIC_HORIZON_URL", "https://api.mainnet.minepi.com"),
         "interval": max(15, int(e.get("CHECK_INTERVAL", "60") or 60)),
         "timeout": float(e.get("CHECK_TIMEOUT", "4") or 4),
@@ -74,6 +104,7 @@ class App:
         return {"version": VERSION, "report": latest,
                 "uptime_24h": None if up is None else round(up * 100, 1),
                 "monitored_seconds": round(span),
+                "interval": self.cfg["interval"],
                 "ai": "ai" if self.cfg["ai_base_url"] else "rules"}
 
     def diagnose(self) -> dict:
