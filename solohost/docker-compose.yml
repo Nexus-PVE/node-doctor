@@ -1,6 +1,6 @@
 services:
   web:
-    image: ghcr.io/nexus-pve/node-doctor:0.1.0
+    image: ghcr.io/nexus-pve/node-doctor:0.1.1
     restart: unless-stopped
     labels:
       pi.ui.primary: "true"
@@ -13,6 +13,7 @@ services:
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_MODEL: ${AI_MODEL:-}
       AI_API_KEY: ${AI_API_KEY:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
     volumes:
       - doctor_data:/data
 

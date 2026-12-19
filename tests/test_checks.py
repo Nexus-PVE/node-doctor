@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from nodedoctor import checks, doctor, server
+from nodedoctor import alerts, checks, doctor, server
 from nodedoctor.store import Store
 
 CFG = {
@@ -147,6 +147,7 @@ class StoreAndServerTest(unittest.TestCase):
         s = json.loads(body)
         self.assertEqual(code, 200)
         self.assertEqual(s["report"]["level"], "ok")
+        self.assertEqual(s["monitored_seconds"], 0)
         _, _, body = self.get("/api/history")
         self.assertEqual(len(json.loads(body)["samples"]), 1)
 
@@ -164,6 +165,28 @@ class StoreAndServerTest(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as cm:
             self.get("/../server.py")
         self.assertEqual(cm.exception.code, 404)
+
+
+class AlertTest(unittest.TestCase):
+    def test_alert_after_three_fails_then_recovery(self):
+        sent = []
+        a = alerts.Alerter("https://ntfy.sh/x", after=3, sender=lambda u, t: sent.append(t))
+        bad = checks.run_checks(CFG, fake_fetch(), down, now=1).to_dict()
+        good = checks.run_checks(CFG, fake_fetch(), up, now=1).to_dict()
+        for _ in range(4):
+            a.observe(bad)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Peer port", sent[0])
+        a.observe(good)
+        self.assertEqual(len(sent), 2)
+        self.assertIn("back to normal", sent[1])
+
+    def test_payload_shapes(self):
+        self.assertEqual(alerts._payload("https://discord.com/api/webhooks/1/a", "hi")[1], "application/json")
+        self.assertEqual(alerts._payload("https://ntfy.sh/t", "hi"), (b"hi", "text/plain; charset=utf-8"))
+
+    def test_http_url_refused(self):
+        self.assertFalse(alerts.send("http://example.com", "x"))
 
 
 class ConfigTest(unittest.TestCase):

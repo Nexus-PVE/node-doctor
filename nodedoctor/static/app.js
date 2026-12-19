@@ -22,7 +22,10 @@ function renderStatus(s) {
   $("headline").textContent = HEAD[r.level] || HEAD.unknown;
   const parts = [];
   if (r.lag !== null && r.lag !== undefined) parts.push(`${r.lag} ledgers behind`);
-  if (s.uptime_24h !== null) parts.push(`healthy ${s.uptime_24h}% of the last 24 h`);
+  if (s.uptime_24h !== null) {
+    const fullDay = (s.monitored_seconds || 0) >= 23 * 3600;
+    parts.push(`healthy ${s.uptime_24h}% ${fullDay ? "of the last 24 h" : "since monitoring started"}`);
+  }
   parts.push(`checked ${new Date(r.checked_at * 1000).toLocaleTimeString()}`);
   $("subline").textContent = parts.join(" · ");
   const ul = $("checks");

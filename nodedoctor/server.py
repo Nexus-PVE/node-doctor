@@ -14,11 +14,11 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import checks, doctor
+from . import alerts, checks, doctor
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 
 def load_config(env: dict | None = None) -> dict:
@@ -37,6 +37,7 @@ def load_config(env: dict | None = None) -> dict:
         "ai_base_url": e.get("AI_BASE_URL", ""),
         "ai_model": e.get("AI_MODEL", ""),
         "ai_api_key": e.get("AI_API_KEY", ""),
+        "alert_url": e.get("ALERT_WEBHOOK_URL", "").strip(),
         "data_dir": e.get("DATA_DIR", "/data"),
         "port": int(e.get("PORT", "8080") or 8080),
     }
@@ -49,10 +50,12 @@ class App:
     def __init__(self, cfg: dict, store: Store, fetch=checks.fetch_json, probe=checks.tcp_open):
         self.cfg, self.store, self.fetch, self.probe = cfg, store, fetch, probe
         self._stop = threading.Event()
+        self.alerter = alerts.Alerter(cfg.get("alert_url", ""))
 
     def check_once(self) -> dict:
         report = checks.run_checks(self.cfg, self.fetch, self.probe).to_dict()
         self.store.add(report)
+        self.alerter.observe(report)
         return report
 
     def loop(self) -> None:
@@ -66,8 +69,11 @@ class App:
     def status(self) -> dict:
         latest = self.store.latest() or self.check_once()
         up = self.store.uptime()
+        hist = self.store.history()
+        span = (hist[-1]["t"] - hist[0]["t"]) if len(hist) > 1 else 0
         return {"version": VERSION, "report": latest,
                 "uptime_24h": None if up is None else round(up * 100, 1),
+                "monitored_seconds": round(span),
                 "ai": "ai" if self.cfg["ai_base_url"] else "rules"}
 
     def diagnose(self) -> dict:

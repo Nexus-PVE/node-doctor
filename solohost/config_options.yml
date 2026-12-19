@@ -62,3 +62,10 @@ fields:
     visible_if:
       field: AI_MODE
       in: [openai]
+  - name: ALERT_WEBHOOK_URL
+    label: Alert link (optional)
+    type: password
+    preserve_if_blank: true
+    help: >
+      Get a message when the node has a problem for 3 checks in a row, and when it recovers.
+      Paste an https link from ntfy.sh, a Discord webhook or a Slack webhook. Leave empty for no alerts.

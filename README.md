@@ -43,4 +43,5 @@ NODE_HOST=192.168.1.99 DATA_DIR=./data python3 -m nodedoctor.server   # then ope
 | `CHECK_INTERVAL` | `60` | Seconds between checks (minimum 15) |
 | `AI_MODE` | `rules` | `rules` or `openai` |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | empty | Any OpenAI-compatible endpoint |
+| `ALERT_WEBHOOK_URL` | empty | https ntfy, Discord or Slack webhook for down/recovered alerts |
 | `PUBLIC_HORIZON_URL` | `https://api.mainnet.minepi.com` | Public reference ledger |
