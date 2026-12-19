@@ -1,0 +1,64 @@
+title: Node Doctor
+eyebrow: SoloHost App
+description: >
+  Checks your Pi Node every minute and explains any problem in plain words.
+  Read-only. It never asks for your seed phrase, passphrase or wallet keys.
+footer_hint: Your settings stay on this computer.
+output_file: .env
+after_save: >
+  Saved. Reinstall Node Doctor to apply the new settings.
+fields:
+  - name: NODE_HOST
+    label: Node address
+    type: text
+    required: true
+    default: host.docker.internal
+    help: >
+      Leave as host.docker.internal if the node runs on this computer.
+      If it runs on another computer, enter that computer's local IP address, for example 192.168.1.20.
+    env_comment: Where the Pi Node's ports (31401, 31402, 31403) can be reached.
+  - name: CHECK_INTERVAL
+    label: How often to check
+    type: select
+    default: "60"
+    options:
+      - value: "60"
+        label: Every minute
+      - value: "300"
+        label: Every 5 minutes
+  - name: AI_MODE
+    label: Doctor
+    type: select
+    default: rules
+    help: Built-in advice works with no setup. An AI model gives fuller explanations.
+    options:
+      - value: rules
+        label: Built-in advice (no AI)
+      - value: openai
+        label: AI model (OpenAI-compatible)
+  - name: AI_BASE_URL
+    label: AI endpoint URL
+    type: text
+    default: https://api.openai.com/v1
+    help: >
+      Any OpenAI-compatible endpoint. For a local model in Ollama or LM Studio on this computer,
+      use http://host.docker.internal:11434/v1 (Ollama) or http://host.docker.internal:1234/v1 (LM Studio).
+    visible_if:
+      field: AI_MODE
+      in: [openai]
+  - name: AI_MODEL
+    label: AI model name
+    type: text
+    default: gpt-4o-mini
+    help: The model name your endpoint expects.
+    visible_if:
+      field: AI_MODE
+      in: [openai]
+  - name: AI_API_KEY
+    label: AI API key
+    type: password
+    preserve_if_blank: true
+    help: Leave empty for local models. Only check results are sent to the model.
+    visible_if:
+      field: AI_MODE
+      in: [openai]

@@ -1,0 +1,181 @@
+import json
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from nodedoctor import checks, doctor, server
+from nodedoctor.store import Store
+
+CFG = {
+    "horizon_url": "http://node:31401",
+    "history_url": "http://node:31403/.well-known/stellar-history.json",
+    "peer_host": "node", "peer_port": 31402,
+    "public_url": "https://public", "timeout": 1,
+}
+
+
+def fake_fetch(local=1000, hist=None, public=1003, horizon_up=True, public_up=True):
+    def fetch(url, timeout):
+        if url.startswith("http://node:31401"):
+            if not horizon_up:
+                raise urllib.error.URLError("refused")
+            return {"core_latest_ledger": local, "history_latest_ledger": local}
+        if url.startswith("http://node:31403"):
+            if hist is None:
+                raise urllib.error.URLError("refused")
+            return {"currentLedger": hist}
+        if url.startswith("https://public"):
+            if not public_up:
+                raise urllib.error.URLError("down")
+            return {"history_latest_ledger": public, "core_latest_ledger": public + 1}
+        raise AssertionError(url)
+    return fetch
+
+
+def up(host, port, timeout):
+    return True
+
+
+def down(host, port, timeout):
+    return False
+
+
+class ChecksTest(unittest.TestCase):
+    def test_healthy(self):
+        r = checks.run_checks(CFG, fake_fetch(), up, now=1)
+        self.assertEqual(r.level, "ok")
+        self.assertEqual(r.lag, 3)
+        self.assertGreaterEqual(r.score, 90)
+
+    def test_out_of_sync(self):
+        r = checks.run_checks(CFG, fake_fetch(local=1000, public=2000), up, now=1)
+        self.assertEqual(r.level, "fail")
+        self.assertEqual(r.lag, 1000)
+
+    def test_lagging_warns(self):
+        r = checks.run_checks(CFG, fake_fetch(local=1000, public=1030), up, now=1)
+        self.assertEqual(r.level, "warn")
+
+    def test_peer_closed_fails(self):
+        r = checks.run_checks(CFG, fake_fetch(), down, now=1)
+        self.assertEqual(r.level, "fail")
+
+    def test_history_fallback_uses_wider_threshold(self):
+        r = checks.run_checks(CFG, fake_fetch(horizon_up=False, hist=1000, public=1060), up, now=1)
+        self.assertEqual(r.local_ledger, 1000)
+        sync = next(c for c in r.checks if c.id == "sync")
+        self.assertEqual(sync.status, "ok")
+
+    def test_node_offline(self):
+        r = checks.run_checks(CFG, fake_fetch(horizon_up=False), down, now=1)
+        self.assertEqual(r.level, "fail")
+        self.assertIsNone(r.lag)
+
+    def test_public_down_is_unknown_not_fail(self):
+        r = checks.run_checks(CFG, fake_fetch(public_up=False), up, now=1)
+        sync = next(c for c in r.checks if c.id == "sync")
+        self.assertEqual(sync.status, "unknown")
+        self.assertNotEqual(r.level, "fail")
+
+
+class DoctorTest(unittest.TestCase):
+    def test_rules_healthy(self):
+        rep = checks.run_checks(CFG, fake_fetch(), up, now=1).to_dict()
+        d = doctor.rule_diagnosis(rep)
+        self.assertIn("healthy", d["summary"])
+        self.assertTrue(all("Optional" in s for s in d["steps"]))
+
+    def test_rules_peer_steps(self):
+        rep = checks.run_checks(CFG, fake_fetch(), down, now=1).to_dict()
+        d = doctor.rule_diagnosis(rep)
+        self.assertTrue(any("31400" in s for s in d["steps"]))
+
+    def test_ai_falls_back_on_error(self):
+        rep = checks.run_checks(CFG, fake_fetch(), down, now=1).to_dict()
+
+        def boom(req, timeout):
+            raise urllib.error.URLError("no model")
+        d = doctor.ai_diagnosis(rep, {"ai_base_url": "http://m/v1", "ai_model": "x"}, opener=boom)
+        self.assertEqual(d["source"], "rules")
+        self.assertIn("note", d)
+
+    def test_ai_parses_reply_and_sends_no_secrets(self):
+        rep = checks.run_checks(CFG, fake_fetch(), up, now=1).to_dict()
+        seen = {}
+
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n):
+                content = json.dumps({"summary": "All good.", "steps": ["Nothing to do."]})
+                return json.dumps({"choices": [{"message": {"content": content}}]}).encode()
+
+        def opener(req, timeout):
+            seen["body"] = req.data.decode()
+            seen["auth"] = req.get_header("Authorization")
+            return Resp()
+        d = doctor.ai_diagnosis(rep, {"ai_base_url": "http://m/v1", "ai_model": "x", "ai_api_key": "k"}, opener=opener)
+        self.assertEqual(d["source"], "ai")
+        self.assertEqual(d["summary"], "All good.")
+        self.assertEqual(seen["auth"], "Bearer k")
+        self.assertNotIn("k\"", seen["body"].replace("\"k\"", ""))
+
+
+class StoreAndServerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(str(Path(self.tmp.name) / "h.db"))
+        self.app = server.App(dict(CFG, interval=60, ai_base_url="", ai_model=""), self.store, fake_fetch(), up)
+        self.srv = server.ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.app))
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.tmp.cleanup()
+
+    def get(self, path, method="GET"):
+        req = urllib.request.Request(self.base + path, method=method, data=b"" if method == "POST" else None)
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, r.headers, r.read()
+
+    def test_status_and_history(self):
+        code, _, body = self.get("/api/status")
+        s = json.loads(body)
+        self.assertEqual(code, 200)
+        self.assertEqual(s["report"]["level"], "ok")
+        _, _, body = self.get("/api/history")
+        self.assertEqual(len(json.loads(body)["samples"]), 1)
+
+    def test_diagnose(self):
+        _, _, body = self.get("/api/diagnose", "POST")
+        self.assertEqual(json.loads(body)["source"], "rules")
+
+    def test_static_and_csp(self):
+        code, headers, body = self.get("/")
+        self.assertEqual(code, 200)
+        self.assertIn(b"Node Doctor", body)
+        self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
+
+    def test_path_traversal_blocked(self):
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            self.get("/../server.py")
+        self.assertEqual(cm.exception.code, 404)
+
+
+class ConfigTest(unittest.TestCase):
+    def test_node_host_builds_urls(self):
+        c = server.load_config({"NODE_HOST": "192.168.1.50", "AI_MODE": "rules", "AI_BASE_URL": "x"})
+        self.assertEqual(c["horizon_url"], "http://192.168.1.50:31401")
+        self.assertEqual(c["peer_host"], "192.168.1.50")
+        self.assertEqual(c["ai_base_url"], "")
+
+    def test_interval_floor(self):
+        self.assertEqual(server.load_config({"CHECK_INTERVAL": "1"})["interval"], 15)
+
+
+if __name__ == "__main__":
+    unittest.main()

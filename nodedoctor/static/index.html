@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Node Doctor</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Node Doctor</h1>
+  <p class="sub">Is your Pi Node healthy? Checked every minute, read-only.</p>
+</header>
+<main>
+  <section class="hero card" aria-live="polite">
+    <div class="score" id="score" data-level="unknown"><span id="score-num">--</span><small>/100</small></div>
+    <div>
+      <h2 id="headline">Checking your node...</h2>
+      <p id="subline" class="muted"></p>
+      <button id="recheck" type="button">Check now</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Checks</h2>
+    <ul id="checks" class="checks"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Sync over the last 24 hours</h2>
+    <p class="muted">Ledgers behind the Pi network. Lower is better; under 10 is in sync.</p>
+    <div id="chart" role="img" aria-label="Sync lag chart"></div>
+  </section>
+
+  <section class="card">
+    <h2>Ask the doctor</h2>
+    <p class="muted" id="ai-mode"></p>
+    <button id="diagnose" type="button">Explain my node</button>
+    <div id="diagnosis" aria-live="polite"></div>
+  </section>
+</main>
+<footer class="muted">
+  Node Doctor never asks for your seed phrase, passphrase or wallet keys, and cannot read your node's files.
+  <span id="version"></span>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+:root {
+  --bg: #f7f6fb; --card: #ffffff; --text: #1c1830; --muted: #5d5873; --line: #e4e1ee;
+  --ok: #1f7a4d; --warn: #9a6200; --fail: #b3261e; --unknown: #5d5873; --accent: #5b3fa8;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #14121c; --card: #1e1b29; --text: #f1eff8; --muted: #a9a4bd; --line: #2f2b3d;
+          --ok: #5ccf94; --warn: #f0b44c; --fail: #ff8a80; --unknown: #a9a4bd; --accent: #b39dff; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+header, main, footer { max-width: 880px; margin: 0 auto; padding: 0 20px; }
+header { padding-top: 28px; }
+h1 { margin: 0; font-size: 28px; }
+h2 { margin: 0 0 8px; font-size: 18px; }
+.sub, .muted { color: var(--muted); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin: 16px 0; }
+.hero { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+.score { width: 120px; height: 120px; border-radius: 50%; display: grid; place-content: center; text-align: center;
+         border: 8px solid var(--unknown); font-size: 36px; font-weight: 700; }
+.score small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.score[data-level="ok"] { border-color: var(--ok); }
+.score[data-level="warn"] { border-color: var(--warn); }
+.score[data-level="fail"] { border-color: var(--fail); }
+button { font: inherit; background: var(--accent); color: #fff; border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer; min-height: 44px; }
+button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+button[disabled] { opacity: .6; cursor: progress; }
+.checks { list-style: none; padding: 0; margin: 0; }
+.checks li { display: grid; grid-template-columns: 90px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.checks li:first-child { border-top: 0; }
+.badge { font-size: 13px; font-weight: 600; text-transform: uppercase; }
+.badge.ok { color: var(--ok); } .badge.warn { color: var(--warn); } .badge.fail { color: var(--fail); } .badge.unknown { color: var(--unknown); }
+#chart svg { width: 100%; height: auto; display: block; }
+#chart .axis { stroke: var(--line); } #chart text { fill: var(--muted); font-size: 11px; }
+#chart .line { fill: none; stroke: var(--accent); stroke-width: 2; }
+#chart .band { fill: var(--ok); opacity: .12; }
+#diagnosis ol { padding-left: 22px; }
+footer { padding-bottom: 32px; font-size: 14px; }
