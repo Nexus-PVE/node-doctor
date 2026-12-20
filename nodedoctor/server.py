@@ -23,7 +23,7 @@ from . import alerts, checks, doctor, fleet, metrics, selfupdate, settings, syst
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.7.1"
+VERSION = "0.7.2"
 STORE_EVERY = 15.0   # seconds between stored samples when checks run faster
 PUBLIC_EVERY = 10.0  # seconds between asks to the public Pi API
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
@@ -140,6 +140,7 @@ def load_config(env: dict | None = None, resolve: bool | None = None) -> dict:
         # From the Settings dialog (or env).
         "node_name": e.get("NODE_NAME", "").strip(),
         "ssh_target": e.get("SSH_TARGET", "").strip(),
+        "grafana_url": e.get("GRAFANA_URL", "").strip(),
         "theme": e.get("THEME", "default") if e.get("THEME") in settings.THEMES else "default",
         "node_host": node_typed,
         "container_name": e.get("CONTAINER_NAME", "").strip(),
@@ -246,6 +247,7 @@ class App:
         self._stored: tuple[float, str] | None = None  # (time, level) of the last stored sample
         self._pub_cache: dict = {}
         self._nodes_cache: tuple[float, list] | None = None
+        self._maint: float | None = None   # maintenance mode end (inf = until ended), read lazily
         self.latest_fetch = fetch_latest
         self.update_dir = UPDATE_DIR
         self.update_unit = UPDATE_UNIT
@@ -274,6 +276,36 @@ class App:
         if isinstance(old, int) and isinstance(new, int) and new > old:
             return self.alerter.protocol_change(old, new, info.get("supported_protocol"))
         return None
+
+    def maintenance(self, now: float | None = None) -> dict:
+        """Maintenance mode: alerts paused and checks kept out of uptime until `until`."""
+        now = time.time() if now is None else now
+        if self._maint is None:
+            try:
+                v = (Path(self.cfg.get("data_dir") or "/nonexistent") / "maintenance").read_text().strip()
+                self._maint = float("inf") if v == "on" else float(v)
+            except (OSError, ValueError):
+                self._maint = 0.0
+        on = self._maint > now
+        return {"on": on, "until": (None if self._maint == float("inf") else self._maint) if on else None}
+
+    def set_maintenance(self, minutes) -> dict:
+        if self.cfg.get("demo"):
+            raise PermissionError("Maintenance mode can't be changed in demo mode.")
+        if minutes not in (0, 30, 60, 240, 1440, -1) or isinstance(minutes, bool):
+            raise ValueError("Choose 30 min, 1 h, 4 h, 24 h, until I end it, or end now")
+        self._maint = 0.0 if minutes == 0 else float("inf") if minutes == -1 else time.time() + minutes * 60
+        mark = Path(self.cfg["data_dir"]) / "maintenance"
+        try:
+            if minutes == 0:
+                mark.unlink(missing_ok=True)
+            else:
+                mark.write_text("on" if minutes == -1 else str(self._maint))
+        except OSError:
+            pass
+        if minutes == 0:
+            self.alerter.fails, self.alerter.since = 0, None
+        return self.maintenance()
 
     def maybe_weekly(self, now: float | None = None) -> bool:
         """Send the weekly summary once, on Monday from 09:00 (this machine's local time)."""
@@ -337,7 +369,7 @@ class App:
             return h if isinstance(h, dict) else None
         return system.host_stats() if self.cfg.get("host_stats") else None
 
-    LIVE_KEYS = ("horizon_url", "history_url", "peer_host", "interval", "alert_url", "weekly", "agent_url",
+    LIVE_KEYS = ("horizon_url", "history_url", "peer_host", "interval", "alert_url", "weekly", "grafana_url", "agent_url",
                  "remote_token", "node_name", "ssh_target", "node_host", "container_name", "expect_inbound", "disk_warn",
                  "theme")
 
@@ -550,6 +582,9 @@ class App:
         prev = self._last_report or self.store.latest()
         report = checks.run_checks(self.cfg, self._fetch_checks, self.probe, extra=extra,
                                    prev_public=(prev or {}).get("public_ledger")).to_dict()
+        maint = self.maintenance()
+        if maint["on"]:
+            report["maintenance"] = True
         self._last_report = report
         # With fast checks (every few seconds) keep one stored sample per STORE_EVERY seconds,
         # plus every change of health level, so the 7-day history stays small.
@@ -557,7 +592,11 @@ class App:
         if self._stored is None or t - self._stored[0] >= STORE_EVERY or lvl != self._stored[1]:
             self.store.add(report)
             self._stored = (t, lvl)
-        self.alerter.observe(report)
+        if maint["on"]:
+            # Planned work: no down/recovered messages. Counting starts again afterwards.
+            self.alerter.fails, self.alerter.since = 0, None
+        else:
+            self.alerter.observe(report)
         self._protocol_watch(prev, report)
         self.maybe_weekly()
         return report
@@ -598,6 +637,8 @@ class App:
                 "node_name": self.cfg.get("node_name", ""),
                 "ssh": self.ssh_target(),
                 "theme": self.cfg.get("theme", "default"),
+                "maintenance": self.maintenance(),
+                "grafana_url": self.cfg.get("grafana_url", ""),
                 "mode": self.mode(),
                 "platform": system.platform_info(),
                 "demo": bool(self.cfg.get("demo")),
@@ -769,6 +810,17 @@ def make_handler(app: App):
                 return self._save_settings()
             if path == "/api/nodes":
                 return self._change_nodes()
+            if path == "/api/maintenance":
+                if not self._same_origin():
+                    return self._json({"error": "Forbidden"}, 403)
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(min(n, 256)) or b"{}")
+                    return self._json(app.set_maintenance(body.get("minutes") if isinstance(body, dict) else None))
+                except PermissionError as e:
+                    return self._json({"error": str(e)}, 403)
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
             if path == "/api/alert-test":
                 if not self._same_origin():
                     return self._json({"error": "Forbidden"}, 403)

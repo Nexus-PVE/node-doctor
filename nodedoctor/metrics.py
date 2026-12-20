@@ -56,6 +56,8 @@ def render(status: dict) -> str:
     metric("protocol", "Protocol version: what the network runs, what this node runs, the highest it supports.",
            [({"source": "network"}, info.get("network_protocol")), ({"source": "node"}, info.get("protocol")),
             ({"source": "node_supported"}, info.get("supported_protocol"))])
+    metric("maintenance", "1 while maintenance mode is on (alerts paused).",
+           [({}, (1 if status["maintenance"].get("on") else 0) if isinstance(status.get("maintenance"), dict) else None)])
     metric("ledger_lag", "Ledgers this node is behind the network.", [({}, r.get("lag"))])
     metric("uptime_24h_percent", "Share of checks without a failure in the last 24 hours.", [({}, status.get("uptime_24h"))])
     metric("peers", "Peer connections of the node.",

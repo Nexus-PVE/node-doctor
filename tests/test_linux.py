@@ -862,7 +862,7 @@ class NetworkViewTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             st = Store(str(Path(d) / "s.db"))
             def put(t, level, checks=()):
-                st._db.execute("INSERT INTO samples VALUES (?,?,?,?,?,?,?,?)",
+                st._db.execute("INSERT INTO samples (t, score, level, local_ledger, public_ledger, lag, report, stall) VALUES (?,?,?,?,?,?,?,?)",
                                (t, 0, level, 0, 0, 0, json.dumps({"checks": list(checks)}), 0))
             bad = [{"id": "sync", "label": "Sync", "status": "fail"}, {"id": "disk", "label": "Disk", "status": "ok"}]
             for i in range(600, 0, -1):            # last 10 hours, one sample a minute
@@ -937,7 +937,7 @@ class NetworkViewTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             st = Store(str(Path(d) / "s.db"))
             def put(t, level, stall=0):
-                st._db.execute("INSERT INTO samples VALUES (?,?,?,?,?,?,?,?)", (t, 0, level, 0, 0, 0, "{}", stall))
+                st._db.execute("INSERT INTO samples (t, score, level, local_ledger, public_ledger, lag, report, stall) VALUES (?,?,?,?,?,?,?,?)", (t, 0, level, 0, 0, 0, "{}", stall))
             for i in range(120, 0, -1):
                 t = now - i * 60
                 if 90 < i <= 100:      # node failed while the whole network had stopped

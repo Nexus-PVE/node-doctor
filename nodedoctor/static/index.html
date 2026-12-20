@@ -49,6 +49,7 @@
       <div class="verdict">
         <p id="headline" class="headline">Checking your node...</p>
         <p id="uptime" class="dim"></p>
+        <p><button id="maint-badge" type="button" class="tag warn" hidden title="Maintenance mode: alerts paused. Open Settings to end it."></button></p>
         <button id="connect" type="button" class="primary connect" hidden title="Enter the address and token of the Node Doctor agent on your Linux node">Connect to your Linux node</button>
       </div>
     </div>
@@ -107,6 +108,8 @@
 <footer class="keys">
   <span class="dim small"><kbd>r</kbd> check now &nbsp;<kbd>m</kbd> nodes &nbsp;<kbd>n</kbd> network &nbsp;<kbd>h</kbd> history &nbsp;<kbd>t</kbd> terminal &nbsp;<kbd>s</kbd> settings</span>
   <button id="diagnose" type="button"><kbd>d</kbd> Ask doctor</button>
+  <button id="open-grafana" type="button" title="Open your Grafana dashboard (g)" hidden><kbd>g</kbd> Grafana</button>
+  <span id="grafana-note" class="dim small" role="status"></span>
   <button id="open-feedback" type="button" title="Report a problem or suggest an idea (f)" aria-haspopup="dialog"><kbd>f</kbd> Feedback</button>
   <span class="grow"></span>
   <span class="dim small">Read-only. Never asks for your seed phrase, passphrase or wallet keys.</span>
@@ -182,6 +185,10 @@
       </select>
       <p class="help" id="h-WEEKLY_SUMMARY">Uptime, problems and Pi network pauses of the last 7 days. Uses this machine's clock.</p>
 
+      <label for="f-GRAFANA_URL">Grafana link</label>
+      <input id="f-GRAFANA_URL" name="GRAFANA_URL" type="url" placeholder="http://192.168.1.99:3000" aria-describedby="h-GRAFANA_URL">
+      <p class="help" id="h-GRAFANA_URL">Optional. Adds a Grafana button at the bottom of the page that opens this address.</p>
+
       <span></span>
       <div class="actions left">
         <button type="button" id="alert-test">Send test alert</button>
@@ -189,6 +196,23 @@
       </div>
       <p class="help">Tests the saved link. Press Save first if you just changed it.</p>
     </div>
+    <section class="update" aria-labelledby="maint-title">
+      <h3 class="sub" id="maint-title">Maintenance mode</h3>
+      <p id="maint-line" class="small">Off.</p>
+      <div class="actions left">
+        <select id="maint-len" aria-label="How long">
+          <option value="30">30 minutes</option>
+          <option value="60" selected>1 hour</option>
+          <option value="240">4 hours</option>
+          <option value="1440">24 hours</option>
+          <option value="-1">Until I end it</option>
+        </select>
+        <button type="button" id="maint-start">Start maintenance</button>
+        <button type="button" id="maint-end" hidden>End maintenance</button>
+        <span id="maint-status" class="dim small" role="status"></span>
+      </div>
+      <p class="help">Pauses down/recovered alerts while you work on the node. Checks keep running and stay visible, but this time is not counted in uptime or incidents.</p>
+    </section>
     <section class="update" aria-labelledby="upd-title">
       <h3 class="sub" id="upd-title">Software update</h3>
       <p id="upd-line" class="small">Checking for a new version...</p>

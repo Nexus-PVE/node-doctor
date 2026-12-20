@@ -365,3 +365,6 @@ button.tag.newver { min-height: 0; padding: 0 6px; color: var(--warn); border-co
 .nodestable td:nth-child(9) { white-space: normal; }
 .nodesform .fields { grid-template-columns: 14ch minmax(0, 1fr); }
 .nodestable td.behind-n { color: var(--orange); }
+.keys > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
+#grafana-note:empty { display: none; }
+#maint-badge { white-space: nowrap; font-size: 0.8rem; cursor: pointer; }

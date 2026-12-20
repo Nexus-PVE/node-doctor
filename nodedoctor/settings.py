@@ -76,6 +76,18 @@ def _alert(v: str) -> str:
     return v
 
 
+def _web_url(v: str) -> str:
+    """A plain http(s) link to open in the browser, e.g. Grafana at http://192.168.1.99:3000."""
+    v = v.strip()
+    if not v:
+        return ""
+    u = urlparse(v)
+    if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or len(v) > 200 \
+            or any(c.isspace() or ord(c) < 32 for c in v):
+        raise ValueError("Grafana link: a web address such as http://192.168.1.99:3000")
+    return v
+
+
 def _label(v: str) -> str:
     v = " ".join(v.split())
     if len(v) > 40 or any(ord(c) < 32 for c in v):
@@ -141,6 +153,7 @@ FIELDS = {
     "DISK_WARN": _int_range(50, 98, "Disk warning"),
     "ALERT_WEBHOOK_URL": _alert,
     "WEEKLY_SUMMARY": _choice("off", "on"),
+    "GRAFANA_URL": _web_url,
     "AUTO_UPDATE": _choice("on", "off"),
     "THEME": _choice(*THEMES),
 }
@@ -199,6 +212,7 @@ def public_view(values: Dict[str, str], cfg: dict) -> dict:
         "DISK_WARN": str(int(cfg.get("disk_warn", 85))),
         "AUTO_UPDATE": "off",
         "WEEKLY_SUMMARY": "on" if cfg.get("weekly") else "off",
+        "GRAFANA_URL": cfg.get("grafana_url", ""),
         "THEME": cfg.get("theme", "default"),
     }
     cur.update({k: v for k, v in values.items() if k not in SECRET})
