@@ -1,12 +1,18 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const LABEL = { ok: "OK", warn: "Check", fail: "Problem", unknown: "Unknown" };
+const TAG = { ok: "[ OK ]", warn: "[WARN]", fail: "[FAIL]", unknown: "[ ?? ]" };
 const HEAD = {
   ok: "Your node is healthy",
   warn: "Your node needs a look",
   fail: "Your node has a problem",
   unknown: "Can't tell yet",
 };
+const NO_HOST = {
+  container: "Not available in this install. Install the Node Doctor agent on the Linux node and set Agent address in the app's settings to see this.",
+  native: "Host facts are switched off (HOST_STATS).",
+  remote: "The agent sent no host facts.",
+};
+const PORT_NAME = { 31401: "horizon", 31402: "peer", 31403: "history" };
 
 function el(tag, attrs = {}, text) {
   const n = document.createElement(tag);
@@ -14,122 +20,253 @@ function el(tag, attrs = {}, text) {
   if (text !== undefined) n.textContent = text;
   return n;
 }
+const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
+const gb = (b) => (b >= 1e12 ? `${(b / 1e12).toFixed(1)} TB` : `${(b / 1e9).toFixed(b < 1e10 ? 1 : 0)} GB`);
+const hhmm = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function dur(sec) {
+  if (sec < 90) return `${sec}s`;
+  if (sec < 5400) return `${Math.round(sec / 60)}m`;
+  if (sec < 172800) return `${Math.round(sec / 3600)}h`;
+  return `${Math.floor(sec / 86400)}d ${Math.round((sec % 86400) / 3600)}h`;
+}
+const level = (pct, warn, fail) => (pct >= fail ? "fail" : pct >= warn ? "warn" : "ok");
 
 function renderStatus(s) {
   const r = s.report;
+  $("version").textContent = `v${s.version}`;
+  $("demo").hidden = !s.demo;
+  const h = s.host || {};
+  $("host").textContent = `host ${h.hostname || (s.mode === "container" ? "pi desktop" : "--")}`;
+  $("node").textContent = `node ${r.node || "--"}`;
+  const every = s.interval % 60 === 0 ? `${s.interval / 60} min` : `${s.interval}s`;
+  $("checked").textContent = `checked ${new Date(r.checked_at * 1000).toLocaleTimeString()} · every ${every}`;
+
   $("score").dataset.level = r.level;
   $("score-num").textContent = r.level === "unknown" ? "--" : r.score;
   $("headline").textContent = r.unreachable ? "Can't reach your node" : (HEAD[r.level] || HEAD.unknown);
-  if (s.interval) {
-    const every = s.interval % 60 === 0
-      ? (s.interval === 60 ? "every minute" : `every ${s.interval / 60} minutes`)
-      : `every ${s.interval} seconds`;
-    $("sub").textContent = `Is your Pi Node healthy? Checked ${every}, read-only.`;
-  }
-  const parts = [];
-  if (r.node) parts.push(`node ${r.node}`);
-  if (r.lag !== null && r.lag !== undefined) parts.push(`${r.lag} ${r.lag === 1 ? "ledger" : "ledgers"} behind`);
+  const bits = [];
+  if (r.lag !== null && r.lag !== undefined) bits.push(`${plural(r.lag, "ledger")} behind`);
   if (s.uptime_24h !== null) {
     const fullDay = (s.monitored_seconds || 0) >= 23 * 3600;
-    parts.push(`healthy ${s.uptime_24h}% ${fullDay ? "of the last 24 h" : "since monitoring started"}`);
+    bits.push(`healthy ${s.uptime_24h}% ${fullDay ? "of 24 h" : "since monitoring started"}`);
   }
-  parts.push(`checked ${new Date(r.checked_at * 1000).toLocaleTimeString()}`);
-  $("subline").textContent = parts.join(" · ");
+  $("uptime").textContent = bits.join(" · ");
+
   const ul = $("checks");
   ul.replaceChildren();
   for (const c of r.checks) {
-    const li = el("li");
-    li.append(el("span", { class: `badge ${c.status}` }, LABEL[c.status] || c.status));
-    const d = el("div");
-    d.append(el("strong", {}, c.label), el("br"), el("span", { class: "muted" }, c.detail));
-    li.append(d);
+    const li = el("li", { class: c.status });
+    li.append(el("span", { class: `st ${c.status}` }, TAG[c.status] || c.status),
+      el("span", { class: "name" }, c.label), el("span", { class: "detail", title: c.detail }, c.detail));
     ul.append(li);
   }
   renderDetails(r);
+  renderSystem(s);
+  renderContainer(s);
+  renderPorts(r, s);
   $("ai-mode").textContent = s.ai === "ai"
-    ? "Uses the AI model you chose at install. Only the check results above are sent."
-    : "Uses built-in advice. Pick an AI model in the install settings for a fuller explanation.";
-  $("version").textContent = `v${s.version}`;
-}
-
-function ago(sec) {
-  if (sec < 90) return `${sec} s ago`;
-  if (sec < 5400) return `${Math.round(sec / 60)} min ago`;
-  return `${Math.round(sec / 3600)} h ago`;
+    ? "Uses the AI model you chose. Only the check results are sent."
+    : "Uses built-in advice. Set an AI model in the settings for a fuller explanation.";
 }
 
 function renderDetails(r) {
   const i = r.info || {};
   const rows = [];
-  if (r.node) rows.push(["Node address", r.node]);
-  if (i.last_close_age_s !== undefined) rows.push(["Last ledger closed", ago(i.last_close_age_s)]);
+  if (r.local_ledger !== null) rows.push(["ledger", r.local_ledger.toLocaleString()]);
+  if (r.public_ledger !== null) rows.push(["mainnet", r.public_ledger.toLocaleString()]);
+  if (i.last_close_age_s !== undefined) rows.push(["last close", `${dur(i.last_close_age_s)} ago`]);
   if (i.protocol !== undefined) {
     let v = String(i.protocol);
-    if (i.network_protocol !== undefined) v += i.network_protocol === i.protocol ? " (same as mainnet)" : ` (mainnet: ${i.network_protocol})`;
-    rows.push(["Protocol version", v]);
+    if (i.network_protocol !== undefined) v += i.network_protocol === i.protocol ? " (= mainnet)" : ` (mainnet ${i.network_protocol})`;
+    rows.push(["protocol", v]);
   }
-  if (i.ingest_lag !== undefined) rows.push(["Horizon ingest lag", `${i.ingest_lag} ${i.ingest_lag === 1 ? "ledger" : "ledgers"}`]);
-  if (i.peers_in !== undefined) rows.push(["Connections", `${i.peers_in} incoming, ${i.peers_out} outgoing`]);
-  else if (i.peers_authenticated !== undefined) rows.push(["Connected peers", String(i.peers_authenticated)]);
-  if (i.peers_pending !== undefined) rows.push(["Pending peers", String(i.peers_pending)]);
-  if (i.core_state) rows.push(["Core state", i.core_state]);
-  if (i.peers_error) rows.push(["Peer details", i.peers_error]);
-  if (i.core_version) rows.push(["Core version", i.core_version]);
-  if (i.horizon_version) rows.push(["Horizon version", i.horizon_version]);
+  if (i.ingest_lag !== undefined) rows.push(["ingest lag", plural(i.ingest_lag, "ledger")]);
+  if (i.peers_in !== undefined) rows.push(["peers", `${i.peers_in} in · ${i.peers_out} out`]);
+  else if (i.peers_authenticated !== undefined) rows.push(["peers", String(i.peers_authenticated)]);
+  if (i.core_state) rows.push(["core state", i.core_state]);
+  if (i.core_version) rows.push(["core", i.core_version]);
+  if (i.horizon_version) rows.push(["horizon", i.horizon_version]);
+  if (i.peers_error) rows.push(["peer info", i.peers_error]);
   const dl = $("details");
   dl.replaceChildren();
-  for (const [k, v] of rows) dl.append(el("dt", {}, k), el("dd", {}, v));
-  $("details-card").hidden = rows.length === 0;
-  $("peers-note").hidden = i.peers_in !== undefined || i.peers_authenticated !== undefined;
+  if (!rows.length) { dl.append(el("dd", { class: "empty" }, "No node details yet.")); return; }
+  for (const [k, v] of rows) dl.append(el("dt", {}, k), el("dd", { title: v }, v));
+}
+
+function meter(label, pct, text, warn = 80, fail = 92) {
+  const row = el("div", { class: "meter", role: "meter", "aria-label": label, "aria-valuemin": "0",
+    "aria-valuemax": "100", "aria-valuenow": String(Math.round(pct)) });
+  const bar = el("div", { class: "bar" });
+  const fill = el("span", { class: level(pct, warn, fail) });
+  fill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+  bar.append(fill);
+  row.append(el("span", { class: "dim" }, label), bar, el("span", { class: "val" }, text));
+  return row;
+}
+
+function renderSystem(s) {
+  const box = $("system");
+  box.replaceChildren();
+  const h = s.host;
+  const f = s.facts;
+  if (!h && !f) { box.append(el("p", { class: "note" }, NO_HOST[s.mode] || NO_HOST.container)); return; }
+  if (h) {
+    if (h.load) {
+      const pct = (100 * h.load[0]) / (h.cpus || 1);
+      box.append(meter("load", pct, `${h.load[0].toFixed(2)} /${h.cpus}`, 70, 100));
+    }
+    if (h.mem_used_pct !== undefined) box.append(meter("mem", h.mem_used_pct, `${h.mem_used_pct.toFixed(0)}% ${gb(h.mem_total)}`, 85, 95));
+    if (h.swap_used_pct !== undefined) box.append(meter("swap", h.swap_used_pct, `${h.swap_used_pct.toFixed(0)}% ${gb(h.swap_total)}`, 50, 85));
+  }
+  for (const d of (f && f.disks) || []) {
+    const name = d.path === "/" ? "disk /" : "data";
+    box.append(meter(name, d.used_pct, `${d.used_pct.toFixed(0)}% ${gb(d.free)} free`, 85, 95));
+  }
+  const line = [];
+  if (f && f.clock && f.clock.synced !== undefined && f.clock.synced !== null) line.push(`clock ${f.clock.synced ? "synced (NTP)" : "NOT synced"}`);
+  if (h && h.uptime_s) line.push(`up ${dur(h.uptime_s)}`);
+  if (line.length) box.append(el("p", { class: "dim small" }, line.join(" · ")));
+}
+
+function renderContainer(s) {
+  const box = $("container");
+  box.replaceChildren();
+  const f = s.facts;
+  if (!f) { box.append(el("p", { class: "note" }, NO_HOST[s.mode] === NO_HOST.native ? "Helper not installed (FACTS_FILE)." : NO_HOST.container)); return; }
+  const c = f.container || {};
+  if (c.error) { box.append(el("p", { class: "note" }, c.error)); return; }
+  const dl = el("dl", { class: "kv" });
+  const st = c.state === "running" ? (c.health === "unhealthy" ? "warn" : "ok") : "fail";
+  const add = (k, v, cls) => { dl.append(el("dt", {}, k), el("dd", cls ? { class: cls, title: v } : { title: v }, v)); };
+  add("name", c.name || "--");
+  add("state", `${c.state}${c.health ? ` (${c.health})` : ""}`, `st ${st}`);
+  if (c.started_at && c.state === "running") {
+    const age = Math.max(0, Math.round(Date.now() / 1000 - Date.parse(c.started_at) / 1000));
+    add("up", dur(age));
+  }
+  add("restarts", String(c.restarts ?? 0));
+  if (c.cpu_pct !== undefined) add("cpu", `${c.cpu_pct}%`);
+  if (c.mem_usage) add("mem", c.mem_usage);
+  if (c.errors_10m !== undefined) add("errors", `${c.errors_10m} in 10 min`);
+  if (c.image) add("image", c.image.replace(/^.*\//, ""));
+  box.append(dl);
+  if (f.stale) box.append(el("p", { class: "st warn small" }, `helper data ${dur(f.age_s)} old`));
+}
+
+function renderPorts(r, s) {
+  const ul = $("ports");
+  ul.replaceChildren();
+  const ports = (r.info || {}).ports;
+  if (!ports) { ul.append(el("li", { class: "closed" }, r.unreachable ? "node unreachable" : "not scanned")); ul.style.gridTemplateColumns = "1fr"; }
+  else {
+    ul.style.gridTemplateColumns = "";
+    for (const [p, open] of Object.entries(ports)) {
+      const li = el("li", { class: open ? "open" : "closed", title: `${p} ${open ? "open" : "closed"}` }, p);
+      li.append(el("b", {}, open ? (PORT_NAME[p] || "open") : "closed"));
+      ul.append(li);
+    }
+  }
+  const fw = s.facts && s.facts.firewall;
+  let t = "Open = accepts a connection from this app. Ports 31401-31403 are the ones the node uses.";
+  if (fw && fw.tool === "ufw" && fw.active) t = `ufw active · node ports ${fw.node_ports_allowed ? "allowed" : "NOT allowed"}`;
+  else if (fw && fw.tool === "ufw" && fw.active === false) t = "ufw installed but inactive";
+  $("fw").textContent = t;
+}
+
+function renderHistory(samples) {
+  // 24 h health strip, 96 buckets of 15 minutes, worst level wins
+  const strip = $("strip");
+  strip.replaceChildren();
+  const now = Date.now() / 1000, rank = { ok: 1, warn: 2, fail: 3 };
+  const buckets = new Array(96).fill(null);
+  for (const p of samples) {
+    const i = 95 - Math.floor((now - p.t) / 900);
+    if (i < 0 || i > 95) continue;
+    if (!buckets[i] || (rank[p.level] || 0) > (rank[buckets[i]] || 0)) buckets[i] = p.level;
+  }
+  for (const b of buckets) strip.append(el("i", b ? { class: b } : {}));
+  const bad = buckets.filter((b) => b === "warn" || b === "fail").length;
+  $("strip-note").textContent = samples.length ? (bad ? `${bad * 15} min not healthy` : "all healthy") : "no data yet";
+
+  // events: level changes, newest first
+  const ev = [];
+  for (let i = 1; i < samples.length; i++) {
+    if (samples[i].level !== samples[i - 1].level) ev.push(samples[i]);
+  }
+  const ol = $("events");
+  ol.replaceChildren();
+  if (!ev.length) ol.append(el("li", { class: "dim" }, samples.length ? "No changes in the last 24 h." : "No data yet."));
+  for (const e of ev.slice(-8).reverse()) {
+    const li = el("li");
+    li.append(el("time", {}, hhmm(e.t)), el("span", { class: `st ${e.level}` }, TAG[e.level] || e.level));
+    li.append(document.createTextNode(e.lag !== null ? ` lag ${e.lag}` : " no ledger"));
+    ol.append(li);
+  }
+  renderChart(samples);
 }
 
 function renderChart(samples) {
   const box = $("chart");
   const pts = samples.filter((p) => p.lag !== null);
-  if (pts.length < 2) { box.textContent = "Not enough data yet. Check back in a few minutes."; return; }
-  const W = 800, H = 220, L = 44, R = 10, T = 10, B = 26;
-  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  if (pts.length < 2) { box.replaceChildren(el("p", { class: "empty" }, "Not enough data yet. Check back in a few minutes.")); return; }
+  const W = Math.max(300, box.clientWidth), H = Math.max(80, box.clientHeight);
+  const L = 34, R = 8, T = 6, B = 16;
+  const t1 = Date.now() / 1000, t0 = t1 - 86400;
   const maxLag = Math.max(20, ...pts.map((p) => p.lag));
-  const x = (t) => L + ((t - t0) / Math.max(1, t1 - t0)) * (W - L - R);
+  const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
   const y = (v) => T + (1 - v / maxLag) * (H - T - B);
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("preserveAspectRatio", "none");
   const add = (tag, a, text) => {
     const n = document.createElementNS(ns, tag);
     for (const [k, v] of Object.entries(a)) n.setAttribute(k, v);
     if (text !== undefined) n.textContent = text;
     svg.append(n); return n;
   };
-  add("rect", { class: "band", x: L, y: y(10), width: W - L - R, height: y(0) - y(10) });
-  add("line", { class: "axis", x1: L, y1: y(0), x2: W - R, y2: y(0) });
-  for (const v of [0, Math.round(maxLag / 2), maxLag]) add("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, v);
-  const fmt = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  add("text", { x: L, y: H - 6 }, fmt(t0));
-  add("text", { x: W - R, y: H - 6, "text-anchor": "end" }, fmt(t1));
-  add("path", { class: "line", d: pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.lag).toFixed(1)}`).join("") });
+  for (const v of [0, Math.round(maxLag / 2), maxLag]) {
+    add("line", { class: "grid-l", x1: L, y1: y(v), x2: W - R, y2: y(v) });
+    add("text", { x: L - 5, y: y(v) + 4, "text-anchor": "end" }, v);
+  }
+  for (let k = 0; k <= 4; k++) {
+    if (W < 520 && k % 2) continue;
+    const t = t0 + (k * 86400) / 4;
+    add("text", { x: x(t), y: H - 3, "text-anchor": k === 0 ? "start" : k === 4 ? "end" : "middle" }, k === 4 ? "now" : hhmm(t));
+  }
+  add("line", { class: "thr", x1: L, y1: y(10), x2: W - R, y2: y(10) });
+  const d = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.lag).toFixed(1)}`).join("");
+  add("path", { class: "area", d: `${d}L${x(pts[pts.length - 1].t).toFixed(1)},${y(0)}L${x(pts[0].t).toFixed(1)},${y(0)}Z` });
+  add("path", { class: "line", d });
   box.replaceChildren(svg);
+  box.setAttribute("aria-label", `Sync lag over the last 24 hours. Now ${pts[pts.length - 1].lag}, peak ${Math.max(...pts.map((p) => p.lag))} ledgers behind.`);
 }
 
+let lastHistory = [];
 async function load() {
   try {
     const [s, h] = await Promise.all([fetch("api/status").then((r) => r.json()), fetch("api/history").then((r) => r.json())]);
     renderStatus(s);
-    renderChart(h.samples);
+    lastHistory = h.samples;
+    renderHistory(lastHistory);
   } catch (e) {
     $("headline").textContent = "Node Doctor could not load its data.";
   }
 }
 
-$("recheck").addEventListener("click", async (ev) => {
-  ev.target.disabled = true;
-  try { await fetch("api/check", { method: "POST" }); await load(); } finally { ev.target.disabled = false; }
-});
+async function recheck() {
+  const b = $("recheck");
+  if (b.disabled) return;
+  b.disabled = true;
+  try { await fetch("api/check", { method: "POST" }); await load(); } finally { b.disabled = false; }
+}
 
-$("diagnose").addEventListener("click", async (ev) => {
-  ev.target.disabled = true;
+async function diagnose() {
+  const b = $("diagnose");
+  if (b.disabled) return;
+  b.disabled = true;
   const out = $("diagnosis");
-  out.textContent = "Thinking...";
+  out.replaceChildren(el("p", { class: "dim" }, "Thinking..."));
   try {
     const d = await fetch("api/diagnose", { method: "POST" }).then((r) => r.json());
     out.replaceChildren(el("p", {}, d.summary));
@@ -138,11 +275,21 @@ $("diagnose").addEventListener("click", async (ev) => {
       d.steps.forEach((s) => ol.append(el("li", {}, s)));
       out.append(ol);
     }
-    if (d.note) out.append(el("p", { class: "muted" }, d.note));
+    if (d.note) out.append(el("p", { class: "dim small" }, d.note));
   } catch (e) {
-    out.textContent = "The doctor could not answer right now.";
-  } finally { ev.target.disabled = false; }
+    out.replaceChildren(el("p", {}, "The doctor could not answer right now."));
+  } finally { b.disabled = false; }
+}
+
+$("recheck").addEventListener("click", recheck);
+$("diagnose").addEventListener("click", diagnose);
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  if (e.key === "r") recheck();
+  if (e.key === "d") diagnose();
 });
+let rt;
+window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => renderChart(lastHistory), 150); });
 
 load();
-setInterval(load, 60000);
+setInterval(load, 30000);

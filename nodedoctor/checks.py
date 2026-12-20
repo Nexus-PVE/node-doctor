@@ -1,7 +1,7 @@
 """Health checks for a Pi Node, using only what the node serves on the network.
 
-Node Doctor runs in a sealed SoloHost container: it has no access to the host's
-files, devices or Docker socket. Every check here is a read-only network call.
+Every check here is a read-only network call. Host and container checks for the
+native Linux install live in system.py and come from a read-only root helper.
 The app never asks for, reads or stores a node seed, passphrase or wallet key.
 """
 
@@ -28,7 +28,7 @@ _SEVERITY = {OK: 0, UNKNOWN: 1, WARN: 2, FAIL: 3}
 LAG_WARN = 10
 LAG_FAIL = 60
 
-USER_AGENT = "NodeDoctor/0.1"
+USER_AGENT = "NodeDoctor/0.2"
 
 NOT_REACHABLE = "Not reachable"
 
@@ -152,7 +152,7 @@ def check_horizon(base: str, fetch: Fetch, timeout: float) -> tuple[Check, int |
         root = fetch(base.rstrip("/") + "/", timeout)
     except (urllib.error.URLError, OSError, ValueError) as e:
         return Check("horizon", "Node API (Horizon)", WARN,
-                     f"{NOT_REACHABLE} ({type(e).__name__}). Horizon is optional in Pi Desktop; "
+                     f"{NOT_REACHABLE} ({type(e).__name__}). Horizon is optional; "
                      "enable it for the most accurate sync check."), None
     core = _int(root.get("core_latest_ledger"))
     hist = _int(root.get("history_latest_ledger"))
@@ -226,7 +226,8 @@ def check_sync(local: int | None, public: int | None, local_is_checkpoint: bool)
 
 def score_checks(checks: list[Check]) -> tuple[int, str]:
     """0-100 score and an overall level. Unknown checks neither help nor hurt."""
-    weights = {"sync": 50, "peer": 25, "horizon": 15, "history": 10}
+    weights = {"sync": 50, "peer": 25, "horizon": 15, "history": 10,
+               "container": 15, "disk": 10, "clock": 5}
     got = total = 0.0
     worst = OK
     for c in checks:
@@ -235,7 +236,7 @@ def score_checks(checks: list[Check]) -> tuple[int, str]:
             continue
         total += w
         got += w * {OK: 1.0, WARN: 0.5, FAIL: 0.0}[c.status]
-        if c.id in ("sync", "peer") and _SEVERITY[c.status] > _SEVERITY[worst]:
+        if c.id in ("sync", "peer", "container", "disk") and _SEVERITY[c.status] > _SEVERITY[worst]:
             worst = c.status
     if total == 0:
         return 0, UNKNOWN
@@ -244,7 +245,19 @@ def score_checks(checks: list[Check]) -> tuple[int, str]:
     return score, level
 
 
-def run_checks(cfg: dict, fetch: Fetch = fetch_json, probe: Probe = tcp_open, now: float | None = None) -> Report:
+def scan_ports(host: str, probe: Probe, timeout: float, first: int = 31400, last: int = 31409) -> dict:
+    """Which of the Pi Node port range answer a TCP connect. Probed in parallel."""
+    if not host:
+        return {}
+    from concurrent.futures import ThreadPoolExecutor
+    ports = list(range(first, last + 1))
+    with ThreadPoolExecutor(max_workers=len(ports)) as ex:
+        res = list(ex.map(lambda p: probe(host, p, timeout), ports))
+    return {str(p): bool(r) for p, r in zip(ports, res)}
+
+
+def run_checks(cfg: dict, fetch: Fetch = fetch_json, probe: Probe = tcp_open, now: float | None = None,
+               extra: list[Check] | None = None) -> Report:
     timeout = float(cfg.get("timeout", 4.0))
     seen: dict[str, Any] = {}
 
@@ -273,12 +286,14 @@ def run_checks(cfg: dict, fetch: Fetch = fetch_json, probe: Probe = tcp_open, no
         s_check = Check("sync", "Sync", FAIL, msg)
         p_check = Check("peer", "Peer port", FAIL,
                         f"No answer on port {p_check.value} at {where}.", p_check.value)
-    checks = [s_check, p_check, h_check, a_check, pub_check]
+    checks = [s_check, p_check, h_check, a_check, pub_check] + list(extra or [])
     score, level = score_checks(checks)
     t = now if now is not None else time.time()
     root_url = cfg.get("horizon_url", "").rstrip("/") + "/"
     pub_url = cfg.get("public_url", "").rstrip("/") + "/"
     info = node_info(seen.get(root_url), seen.get(pub_url), time.time())
     info.update(core_peers(cfg.get("core_admin_url", ""), fetch, timeout))
+    if cfg.get("port_scan", True) and not unreachable:
+        info["ports"] = scan_ports(peer_host, probe, min(timeout, 1.5))
     return Report(t, score, level, local, pub_ledger, lag, checks,
                   node=peer_host, unreachable=unreachable, info=info)

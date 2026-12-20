@@ -3,52 +3,88 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>Node Doctor</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>Node Doctor</h1>
-  <p class="sub" id="sub">Is your Pi Node healthy? Checked every minute, read-only.</p>
+<header class="topbar">
+  <h1><span class="brand">node-doctor</span> <span id="version" class="dim"></span></h1>
+  <span class="sep" aria-hidden="true">│</span>
+  <span id="host" class="dim">host --</span>
+  <span class="sep" aria-hidden="true">│</span>
+  <span id="node" class="dim">node --</span>
+  <span id="demo" class="tag warn" hidden>DEMO DATA</span>
+  <span class="grow"></span>
+  <span id="checked" class="dim" aria-live="polite">checking...</span>
 </header>
-<main>
-  <section class="hero card" aria-live="polite">
-    <div class="score" id="score" data-level="unknown"><span id="score-num">--</span><small>/100</small></div>
-    <div>
-      <h2 id="headline">Checking your node...</h2>
-      <p id="subline" class="muted"></p>
-      <button id="recheck" type="button">Check now</button>
+
+<main class="grid">
+  <section class="panel p-health" aria-labelledby="t-health">
+    <h2 class="ptitle" id="t-health">health</h2>
+    <div class="health">
+      <div class="score" id="score" data-level="unknown"><span id="score-num">--</span><small>/100</small></div>
+      <div class="verdict">
+        <p id="headline" class="headline">Checking your node...</p>
+        <p id="uptime" class="dim"></p>
+      </div>
+    </div>
+    <div class="strip-wrap">
+      <div class="label dim"><span>24 h</span><span id="strip-note"></span></div>
+      <div id="strip" class="strip" role="img" aria-label="Health over the last 24 hours"></div>
     </div>
   </section>
 
-  <section class="card">
-    <h2>Checks</h2>
+  <section class="panel p-checks" aria-labelledby="t-checks">
+    <h2 class="ptitle" id="t-checks">checks</h2>
     <ul id="checks" class="checks"></ul>
   </section>
 
-  <section class="card" id="details-card" hidden>
-    <h2>Node details</h2>
-    <dl id="details" class="details"></dl>
-    <p class="muted" id="peers-note">Incoming and outgoing connections are on the node's private admin port, which is
-      closed by default. Advanced users can turn on "Peer details" in the app's settings.</p>
+  <section class="panel p-node" aria-labelledby="t-node">
+    <h2 class="ptitle" id="t-node">node</h2>
+    <dl id="details" class="kv"></dl>
   </section>
 
-  <section class="card">
-    <h2>Sync over the last 24 hours</h2>
-    <p class="muted">Ledgers behind the Pi network. Lower is better; under 10 is in sync.</p>
-    <div id="chart" role="img" aria-label="Sync lag chart"></div>
+  <section class="panel p-sync" aria-labelledby="t-sync">
+    <h2 class="ptitle" id="t-sync">sync lag · 24 h <span class="dim">(ledgers behind mainnet, under 10 is in sync)</span></h2>
+    <div id="chart" class="chart" role="img" aria-label="Sync lag over the last 24 hours"></div>
   </section>
 
-  <section class="card">
-    <h2>Ask the doctor</h2>
-    <p class="muted" id="ai-mode"></p>
-    <button id="diagnose" type="button">Explain my node</button>
-    <div id="diagnosis" aria-live="polite"></div>
+  <section class="panel p-system" aria-labelledby="t-system">
+    <h2 class="ptitle" id="t-system">system</h2>
+    <div id="system" class="meters"></div>
+  </section>
+
+  <section class="panel p-container" aria-labelledby="t-container">
+    <h2 class="ptitle" id="t-container">container</h2>
+    <div id="container"></div>
+  </section>
+
+  <section class="panel p-ports" aria-labelledby="t-ports">
+    <h2 class="ptitle" id="t-ports">ports 31400-31409</h2>
+    <ul id="ports" class="ports"></ul>
+    <p id="fw" class="dim small"></p>
+  </section>
+
+  <section class="panel p-events" aria-labelledby="t-events">
+    <h2 class="ptitle" id="t-events">events</h2>
+    <ol id="events" class="events"></ol>
+  </section>
+
+  <section class="panel p-doctor" aria-labelledby="t-doctor">
+    <h2 class="ptitle" id="t-doctor">doctor</h2>
+    <div id="diagnosis" class="diagnosis" aria-live="polite" tabindex="0">
+      <p class="dim" id="ai-mode"></p>
+      <p>Press <kbd>d</kbd> or <em>Ask doctor</em> for a plain-language explanation and fix steps.</p>
+    </div>
   </section>
 </main>
-<footer class="muted">
-  Node Doctor never asks for your seed phrase, passphrase or wallet keys, and cannot read your node's files.
-  <span id="version"></span>
+
+<footer class="keys">
+  <button id="recheck" type="button"><kbd>r</kbd> Recheck</button>
+  <button id="diagnose" type="button"><kbd>d</kbd> Ask doctor</button>
+  <span class="grow"></span>
+  <span class="dim small">Read-only. Never asks for your seed phrase, passphrase or wallet keys.</span>
 </footer>
 <script src="app.js"></script>
 </body>

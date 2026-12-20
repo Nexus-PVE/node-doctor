@@ -1,6 +1,6 @@
 services:
   web:
-    image: ghcr.io/nexus-pve/node-doctor:0.1.2
+    image: ghcr.io/nexus-pve/node-doctor:0.2.0
     restart: unless-stopped
     labels:
       pi.ui.primary: "true"
@@ -16,6 +16,8 @@ services:
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       PEER_DETAILS: ${PEER_DETAILS:-off}
       CORE_ADMIN_URL: ${CORE_ADMIN_URL:-}
+      AGENT_URL: ${AGENT_URL:-}
+      REMOTE_AGENT_TOKEN: ${REMOTE_AGENT_TOKEN:-}
     volumes:
       - doctor_data:/data
 

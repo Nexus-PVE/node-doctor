@@ -1,0 +1,39 @@
+[Unit]
+Description=Node Doctor dashboard for a Pi Node (read-only)
+Documentation=https://github.com/Nexus-PVE/node-doctor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=node-doctor
+Group=node-doctor
+EnvironmentFile=/etc/node-doctor/node-doctor.env
+Environment=DATA_DIR=/var/lib/node-doctor/data FACTS_FILE=/var/lib/node-doctor/facts/facts.json HOST_STATS=on
+WorkingDirectory=/opt/node-doctor
+ExecStart=/usr/bin/python3 -m nodedoctor.server
+Restart=on-failure
+RestartSec=5
+
+# Hardening: the app only reads /proc, its own data folder and the helper's JSON.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/node-doctor/data
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+SystemCallArchitectures=native
+MemoryMax=200M
+CPUQuota=20%
+
+[Install]
+WantedBy=multi-user.target

@@ -1,7 +1,7 @@
 FROM python:3.13-alpine
 
 LABEL org.opencontainers.image.title="Node Doctor" \
-      org.opencontainers.image.description="Pi Node health app for SoloHost" \
+      org.opencontainers.image.description="Pi Node health dashboard (SoloHost / Docker image)" \
       org.opencontainers.image.source="https://github.com/Nexus-PVE/node-doctor" \
       org.opencontainers.image.licenses="MIT"
 

@@ -244,7 +244,7 @@ class LinuxFallbackTest(unittest.TestCase):
         self.assertEqual(server.resolve_node("host.docker.internal", nores, lambda: "172.17.0.1"), "172.17.0.1")
         self.assertEqual(server.resolve_node("host.docker.internal", lambda h: "1.2.3.4", lambda: "x"),
                          "host.docker.internal")
-        self.assertEqual(server.resolve_node("192.168.1.99", nores, lambda: "x"), "192.168.1.99")
+        self.assertEqual(server.resolve_node("192.168.1.20", nores, lambda: "x"), "192.168.1.20")
 
 
 class PeerDetailsTest(unittest.TestCase):

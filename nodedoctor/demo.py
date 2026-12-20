@@ -1,0 +1,92 @@
+"""DEMO=on: synthetic data for screenshots and UI work. Never talks to a real node.
+
+The dashboard shows a "DEMO DATA" tag in this mode so it can't be mistaken for a
+real reading.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import tempfile
+import time
+
+from .server import App
+from .store import Store
+
+T0 = 1_766_000_000  # fixed epoch so the demo ledger is stable between runs
+
+
+def _ledger(t: float) -> int:
+    return 21_400_000 + int((t - T0) / 5)
+
+
+def fetch(url: str, timeout: float):
+    now = time.time()
+    tip = _ledger(now)
+    closed = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 3))
+    if ":31401" in url:
+        return {"core_latest_ledger": tip - 1, "history_latest_ledger": tip - 1,
+                "ingest_latest_ledger": tip - 1, "history_latest_ledger_closed_at": closed,
+                "core_version": "v28.0.1", "horizon_version": "2.32.0",
+                "current_protocol_version": 28}
+    if ":31403" in url:
+        return {"currentLedger": (tip // 64) * 64 - 1}
+    return {"history_latest_ledger": tip, "core_latest_ledger": tip, "current_protocol_version": 28}
+
+
+def probe(host: str, port: int, timeout: float) -> bool:
+    return port in (31401, 31402, 31403)
+
+
+def facts(now: float) -> dict:
+    return {
+        "format": 1, "collected_at": now - 20,
+        "container": {"name": "mainnet", "image": "pinetwork/pi-node-docker:organization-mainnet-v1.0-p28.0.1",
+                      "state": "running", "restarts": 1, "started_at": "2026-12-17T02:10:00Z",
+                      "cpu_pct": 18.4, "mem_pct": 67.9, "mem_usage": "10.6GiB / 15.6GiB",
+                      "errors_10m": 0},
+        "disks": [{"path": "/", "total": 64e9, "free": 31e9, "used_pct": 51.6},
+                  {"path": "/var/lib/docker/volumes/mainnet", "total": 512e9, "free": 201e9, "used_pct": 60.7}],
+        "clock": {"synced": True, "ntp": True},
+        "firewall": {"tool": "ufw", "active": True, "node_ports_allowed": True},
+    }
+
+
+def seed_history(store: Store, now: float) -> None:
+    if store.latest():
+        return
+    for i in range(24 * 60, 0, -1):
+        t = now - i * 60
+        lag = 1 + int(2 * abs(math.sin(i / 37)))
+        if 600 < i < 640:  # a short stall about ten hours ago
+            lag = 14 + (i - 600) * 2
+        level = "ok" if lag <= 10 else "warn" if lag <= 60 else "fail"
+        store.add({"checked_at": t, "score": 100 if level == "ok" else 75 if level == "warn" else 25,
+                   "level": level, "local_ledger": _ledger(t) - lag, "public_ledger": _ledger(t), "lag": lag})
+
+
+class DemoApp(App):
+    def status(self) -> dict:
+        s = super().status()
+        s["demo"] = True
+        s["mode"] = "native"
+        s["host"] = {"hostname": "pi-node-01", "cpus": 4, "load": [0.82, 0.74, 0.69], "uptime_s": 3 * 86400 + 7 * 3600,
+                     "mem_total": 16.7e9, "mem_used_pct": 71.3, "swap_total": 4.3e9, "swap_used_pct": 27.9}
+        return s
+
+
+def make_app(cfg: dict, store: Store) -> App:
+    fd, path = tempfile.mkstemp(prefix="nd-demo-facts-", suffix=".json")
+    with os.fdopen(fd, "w") as f:
+        json.dump(facts(time.time()), f)
+    cfg = dict(cfg, node_host="192.168.1.50", horizon_url="http://192.168.1.50:31401",
+               history_url="http://192.168.1.50:31403/.well-known/stellar-history.json",
+               peer_host="192.168.1.50", public_url="https://demo.invalid", facts_file=path,
+               alert_url="", ai_base_url="", ai_model="")
+    seed_history(store, time.time())
+    app = DemoApp(cfg, store, fetch, probe)
+    orig = app.facts
+    app.facts = lambda: (json.dump(facts(time.time()), open(path, "w")), orig())[1]  # keep it fresh
+    return app

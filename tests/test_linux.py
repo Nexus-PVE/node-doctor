@@ -1,0 +1,224 @@
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from types import SimpleNamespace
+
+from nodedoctor import checks, collect, doctor, server, system
+from nodedoctor.store import Store
+
+from test_checks import CFG, fake_fetch, up
+
+INSPECT = [{
+    "Config": {"Image": "pinetwork/pi-node-docker:organization-mainnet-v1.0-p28.0.1"},
+    "State": {"Status": "running", "StartedAt": "2026-12-17T02:10:00Z", "OOMKilled": False, "ExitCode": 0},
+    "RestartCount": 1,
+    "Mounts": [{"Type": "volume", "Source": "/var/lib/docker/volumes/mainnet/_data"}],
+}]
+
+
+class FakeRunner:
+    def __init__(self, state="running", ufw="Status: active\n\nTo Action From\n31400:31409/tcp ALLOW Anywhere\n"):
+        self.calls = []
+        self.state, self.ufw = state, ufw
+
+    def __call__(self, argv):
+        self.calls.append(argv)
+        if argv[:2] == ["docker", "ps"]:
+            return "portainer\tportainer/portainer-ce\nmainnet\tpinetwork/pi-node-docker:org-mainnet\n"
+        if argv[:2] == ["docker", "inspect"]:
+            d = json.loads(json.dumps(INSPECT))
+            d[0]["State"]["Status"] = self.state
+            return json.dumps(d)
+        if argv[:2] == ["docker", "stats"]:
+            return json.dumps({"CPUPerc": "18.40%", "MemPerc": "67.90%", "MemUsage": "10.6GiB / 15.6GiB"})
+        if argv[:2] == ["docker", "logs"]:
+            return "ok\nERROR db busy\nwarning x\nfatal: y\npanicked? no\n"
+        if argv[0] == "timedatectl":
+            return "NTP=yes\nNTPSynchronized=yes\n"
+        if argv[0] == "ufw":
+            return self.ufw
+        raise OSError("unexpected " + " ".join(argv))
+
+
+READ_ONLY = {("docker", "ps"), ("docker", "inspect"), ("docker", "stats"), ("docker", "logs"),
+             ("timedatectl", "show"), ("ufw", "status")}
+
+
+class CollectTest(unittest.TestCase):
+    def test_collect_finds_container_and_counts_errors_only(self):
+        r = FakeRunner()
+        with unittest.mock.patch("shutil.which", return_value="/usr/sbin/ufw"):
+            f = collect.collect(r, now=1000.0)
+        c = f["container"]
+        self.assertEqual(c["name"], "mainnet")
+        self.assertEqual(c["state"], "running")
+        self.assertEqual(c["errors_10m"], 2)  # ERROR and fatal; log text is not kept
+        self.assertNotIn("db busy", json.dumps(f))
+        self.assertEqual(c["cpu_pct"], 18.4)
+        self.assertTrue(f["clock"]["synced"])
+        self.assertTrue(f["firewall"]["node_ports_allowed"])
+
+    def test_only_read_only_commands(self):
+        r = FakeRunner()
+        with unittest.mock.patch("shutil.which", return_value="/usr/sbin/ufw"):
+            collect.collect(r)
+        for argv in r.calls:
+            self.assertIn(tuple(argv[:2]), READ_ONLY, argv)
+
+    def test_no_docker(self):
+        def runner(argv):
+            raise OSError("no docker")
+        f = collect.collect(runner)
+        self.assertIn("error", f["container"])
+        self.assertEqual(f["clock"], {"synced": None})
+
+    def test_disk_dedup(self):
+        st = SimpleNamespace(f_blocks=100, f_bavail=40, f_frsize=1000)
+        d = collect.disk_facts(["/", "/var"], statvfs=lambda p: st)
+        self.assertEqual(len(d), 1)
+        self.assertEqual(d[0]["used_pct"], 60.0)
+
+    def test_write_atomic_world_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "facts.json")
+            collect.write_atomic(p, {"a": 1})
+            self.assertEqual(json.load(open(p)), {"a": 1})
+            self.assertEqual(os.stat(p).st_mode & 0o777, 0o644)
+
+
+def facts(**over):
+    f = {"collected_at": time.time(), "container": {"name": "mainnet", "state": "running", "restarts": 0},
+         "disks": [{"path": "/", "total": 100e9, "free": 50e9, "used_pct": 50.0}],
+         "clock": {"synced": True}}
+    f.update(over)
+    return f
+
+
+class SystemChecksTest(unittest.TestCase):
+    def by_id(self, f):
+        return {c.id: c for c in system.system_checks(f)}
+
+    def test_none_in_container_mode(self):
+        self.assertEqual(system.system_checks(None), [])
+
+    def test_healthy(self):
+        c = self.by_id(facts())
+        self.assertEqual({k: v.status for k, v in c.items()}, {"container": "ok", "disk": "ok", "clock": "ok"})
+
+    def test_stopped_container_fails_and_scores(self):
+        extra = system.system_checks(facts(container={"name": "mainnet", "state": "exited", "oom_killed": True}))
+        self.assertEqual(extra[0].status, "fail")
+        self.assertIn("out of memory", extra[0].detail)
+        rep = checks.run_checks(dict(CFG, port_scan=False), fake_fetch(), up, extra=extra)
+        self.assertEqual(rep.level, "fail")
+        self.assertLess(rep.score, 100)
+
+    def test_disk_thresholds(self):
+        self.assertEqual(self.by_id(facts(disks=[{"path": "/", "used_pct": 90, "free": 1e9}]))["disk"].status, "warn")
+        self.assertEqual(self.by_id(facts(disks=[{"path": "/", "used_pct": 97, "free": 1e9}]))["disk"].status, "fail")
+
+    def test_clock_unsynced_warns(self):
+        self.assertEqual(self.by_id(facts(clock={"synced": False}))["clock"].status, "warn")
+
+    def test_stale_facts(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump(facts(collected_at=time.time() - 900), f)
+        try:
+            loaded = system.load_facts(f.name)
+            self.assertTrue(loaded["stale"])
+            self.assertEqual(system.system_checks(loaded)[0].status, "unknown")
+        finally:
+            os.unlink(f.name)
+
+    def test_host_stats_from_proc(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "loadavg").write_text("0.50 0.40 0.30 1/200 999\n")
+            Path(d, "uptime").write_text("12345.6 100.0\n")
+            Path(d, "meminfo").write_text("MemTotal: 1000 kB\nMemAvailable: 250 kB\nSwapTotal: 100 kB\nSwapFree: 50 kB\n")
+            h = system.host_stats(d)
+        self.assertEqual(h["load"], [0.5, 0.4, 0.3])
+        self.assertEqual(h["mem_used_pct"], 75.0)
+        self.assertEqual(h["swap_used_pct"], 50.0)
+        self.assertEqual(h["uptime_s"], 12345)
+
+    def test_rules_have_linux_steps(self):
+        rep = {"score": 40, "checks": [{"id": "container", "label": "Node container", "status": "fail", "detail": ""}]}
+        d = doctor.rule_diagnosis(rep)
+        self.assertTrue(any("docker start" in s for s in d["steps"]))
+
+
+class PortScanTest(unittest.TestCase):
+    def test_scan_range(self):
+        ports = checks.scan_ports("node", lambda h, p, t: p == 31402, 1)
+        self.assertEqual(len(ports), 10)
+        self.assertTrue(ports["31402"])
+        self.assertFalse(ports["31400"])
+
+
+TOKEN = "t" * 32
+
+
+class AgentTest(unittest.TestCase):
+    """Linux node serves facts with a token; Pi Desktop app reads them."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        fpath = str(Path(self.tmp.name) / "facts.json")
+        collect.write_atomic(fpath, facts(container={"name": "mainnet", "state": "running", "restarts": 0,
+                                                     "data_mounts": ["/srv/secret-path"]}))
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", facts_file=fpath, agent_token=TOKEN)
+        self.node_app = server.App(cfg, Store(str(Path(self.tmp.name) / "n.db")), fake_fetch(), up)
+        self.asrv = server.ThreadingHTTPServer(("127.0.0.1", 0), server.make_agent_handler(self.node_app))
+        threading.Thread(target=self.asrv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.asrv.server_address[1]}"
+
+    def tearDown(self):
+        self.asrv.shutdown()
+        self.tmp.cleanup()
+
+    def test_token_required(self):
+        for tok in ("", "wrong"):
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                server.fetch_agent(self.url + "/api/agent/facts", tok, 2)
+            self.assertEqual(cm.exception.code, 401)
+
+    def test_only_facts_path(self):
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            server.fetch_agent(self.url + "/api/status", TOKEN, 2)
+        self.assertEqual(cm.exception.code, 404)
+
+    def test_payload_hides_mount_paths(self):
+        data = server.fetch_agent(self.url + "/api/agent/facts", TOKEN, 2)
+        self.assertEqual(data["facts"]["container"]["name"], "mainnet")
+        self.assertNotIn("secret-path", json.dumps(data))
+        self.assertIn("load", data["host"])
+
+    def test_remote_dashboard_uses_agent(self):
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", port_scan=False,
+                   agent_url=self.url, remote_token=TOKEN)
+        app = server.App(cfg, Store(str(Path(self.tmp.name) / "r.db")), fake_fetch(), up)
+        s = app.status()
+        self.assertEqual(s["mode"], "remote")
+        self.assertIn("load", s["host"])
+        ids = {c["id"]: c["status"] for c in s["report"]["checks"]}
+        self.assertEqual(ids["container"], "ok")
+
+    def test_remote_agent_down_is_unknown(self):
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", port_scan=False,
+                   agent_url="http://127.0.0.1:9", remote_token=TOKEN, timeout=1)
+        app = server.App(cfg, Store(str(Path(self.tmp.name) / "d.db")), fake_fetch(), up)
+        ids = {c["id"]: c for c in app.check_once()["checks"]}
+        self.assertEqual(ids["container"]["status"], "unknown")
+        self.assertEqual(ids["sync"]["status"], "ok")
+
+
+import unittest.mock  # noqa: E402
+
+if __name__ == "__main__":
+    unittest.main()
