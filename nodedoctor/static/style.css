@@ -358,3 +358,10 @@ a.btn:not(.primary):hover { background: var(--btn-hover); }
 .update .fields { margin-top: 6px; }
 .actions.left { justify-content: flex-start; align-items: center; margin-top: 0; }
 button.tag.newver { min-height: 0; padding: 0 6px; color: var(--warn); border-color: var(--warn); background: transparent; white-space: nowrap; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#nodes { width: min(1100px, 96vw); }
+.nodestable td.strong { font-weight: 700; color: var(--name); }
+.nodestable td, .nodestable th { white-space: nowrap; }
+.nodestable td:nth-child(9) { white-space: normal; }
+.nodesform .fields { grid-template-columns: 14ch minmax(0, 1fr); }
+.nodestable td.behind-n { color: var(--orange); }

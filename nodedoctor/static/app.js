@@ -884,7 +884,7 @@ $("recheck").addEventListener("click", recheck);
 $("diagnose").addEventListener("click", diagnose);
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-  if ($("settings").open || $("terminal").open || $("network").open || $("feedback").open) return;
+  if ($("settings").open || $("terminal").open || $("network").open || $("feedback").open || $("nodes").open) return;
   if (e.key === "f") { e.preventDefault(); openFeedback(); }
   if (e.key === "n") { e.preventDefault(); openNetwork(); }
   if (e.key === "h") { e.preventDefault(); openHistory(); }
@@ -915,4 +915,82 @@ $("alert-test").addEventListener("click", async () => {
   } finally {
     btn.disabled = false;
   }
+});
+
+// Nodes: this node plus the agents added on this page. Text only (textContent), no HTML from agents.
+let nodesTimer = null;
+const LEVEL_TEXT = { ok: "OK", warn: "WARN", fail: "FAIL" };
+function renderNodes(d) {
+  const tb = $("nodes-table").tBodies[0];
+  if (d.error) { $("nodes-live").textContent = d.error; return; }
+  $("nodes-live").textContent = `${d.nodes.length} ${d.nodes.length === 1 ? "node" : "nodes"} · ${hhmm(d.now)}`;
+  let saved = 0;
+  tb.replaceChildren(...d.nodes.map((n) => {
+    const tr = el("tr");
+    const name = el("td", { class: "strong" }, n.name || n.url || "node");
+    if (n.self && n.name !== "This node") name.append(el("span", { class: "dim small" }, " (this one)"));
+    tr.append(name);
+    if (!n.ok) {
+      tr.append(el("td", { class: "st fail" }, "DOWN"), el("td", { colspan: "7", class: "dim" }, n.error || "No answer."));
+    } else {
+      const lvl = n.level || "unknown";
+      const behind = typeof n.lag === "number" ? n.lag.toLocaleString() : "?";
+      const proto = n.protocol === undefined || n.protocol === null ? "?" :
+        (n.supported_protocol !== null && n.network_protocol !== null && n.supported_protocol < n.network_protocol ? `${n.protocol} UPDATE` : String(n.protocol));
+      const peers = n.peers_in === null || n.peers_in === undefined ? "?" : `${n.peers_in} / ${n.peers_out ?? "?"}`;
+      const wrong = [...(n.failing || []), ...(n.warning || [])].join(", ") || "nothing";
+      tr.append(
+        el("td", { class: `st ${lvl}` }, LEVEL_TEXT[lvl] || "?"),
+        el("td", {}, n.score ?? "?"),
+        el("td", { class: n.lag === 0 ? "st ok" : n.lag > 10 ? "st fail" : n.lag ? "behind-n" : "" }, behind),
+        el("td", {}, peers),
+        el("td", { class: proto.includes("UPDATE") ? "st fail" : "" }, proto),
+        el("td", {}, n.uptime_24h === null || n.uptime_24h === undefined ? "?" : `${n.uptime_24h}%`),
+        el("td", { class: "dim" }, n.checked_at ? `${dur(Math.max(0, Math.round(d.now - n.checked_at)))} ago` : "?"),
+        el("td", { class: wrong === "nothing" ? "dim" : "" }, wrong));
+    }
+    const rm = el("td");
+    if (!n.self) {
+      const idx = saved++;
+      const b = el("button", { type: "button", class: "linkbtn", title: `Remove ${n.name || n.url}` }, "remove");
+      b.addEventListener("click", () => changeNodes({ remove: idx }));
+      rm.append(b);
+    }
+    tr.append(rm);
+    return tr;
+  }));
+}
+async function loadNodes() {
+  try { renderNodes(await getJSON("api/nodes")); }
+  catch (e) { renderNodes({ error: "Node Doctor did not answer. Retrying." }); }
+}
+async function changeNodes(body) {
+  $("nodes-error").textContent = "";
+  try {
+    const r = await fetch("api/nodes", { method: "POST", headers: { "Content-Type": "application/json", "X-Node-Doctor": "settings" }, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!r.ok) { $("nodes-error").textContent = d.error || "Could not save."; return false; }
+    renderNodes(d);
+    return true;
+  } catch (e) { $("nodes-error").textContent = "Could not reach Node Doctor."; return false; }
+}
+function openNodes() {
+  if ($("nodes").open) return;
+  $("nodes").showModal();
+  $("nodes-close").focus();
+  loadNodes();
+  nodesTimer = setInterval(loadNodes, 10000);
+}
+$("nodes").addEventListener("close", () => { clearInterval(nodesTimer); nodesTimer = null; });
+$("open-nodes").addEventListener("click", openNodes);
+$("nodes-close").addEventListener("click", () => $("nodes").close());
+$("nodes-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const ok = await changeNodes({ add: { name: $("n-name").value, address: $("n-address").value, token: $("n-token").value } });
+  if (ok) { $("n-name").value = ""; $("n-address").value = ""; $("n-token").value = ""; }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "m" || e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]")) return;
+  if (["INPUT", "SELECT", "TEXTAREA"].includes((e.target.tagName || ""))) return;
+  e.preventDefault(); openNodes();
 });

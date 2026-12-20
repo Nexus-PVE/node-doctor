@@ -53,7 +53,7 @@
       </div>
     </div>
     <div class="strip-wrap">
-      <div class="label dim"><span>24 h</span><button id="open-history" type="button" class="linkbtn" title="Uptime for the last 7 days and the list of incidents (h)" aria-haspopup="dialog">7-day history</button><span id="strip-note"></span></div>
+      <div class="label dim"><span>24 h</span><button id="open-history" type="button" class="linkbtn" title="Uptime for the last 7 days and the list of incidents (h)" aria-haspopup="dialog">7-day history</button><button id="open-nodes" type="button" class="linkbtn" title="All your nodes on one page (m)" aria-haspopup="dialog">nodes</button><span id="strip-note"></span></div>
       <div id="strip" class="strip" role="img" aria-label="Health over the last 24 hours"></div>
     </div>
   </section>
@@ -105,7 +105,7 @@
 </main>
 
 <footer class="keys">
-  <span class="dim small"><kbd>r</kbd> check now &nbsp;<kbd>n</kbd> network &nbsp;<kbd>h</kbd> history &nbsp;<kbd>t</kbd> terminal &nbsp;<kbd>s</kbd> settings</span>
+  <span class="dim small"><kbd>r</kbd> check now &nbsp;<kbd>m</kbd> nodes &nbsp;<kbd>n</kbd> network &nbsp;<kbd>h</kbd> history &nbsp;<kbd>t</kbd> terminal &nbsp;<kbd>s</kbd> settings</span>
   <button id="diagnose" type="button"><kbd>d</kbd> Ask doctor</button>
   <button id="open-feedback" type="button" title="Report a problem or suggest an idea (f)" aria-haspopup="dialog"><kbd>f</kbd> Feedback</button>
   <span class="grow"></span>
@@ -279,6 +279,35 @@
   <dl id="net-consensus" class="kv corekv netkv"></dl>
   <div class="actions">
     <button type="button" id="network-close" class="primary">Close</button>
+  </div>
+</dialog>
+<dialog id="nodes" aria-labelledby="nodes-title">
+  <h2 id="nodes-title">Nodes <span id="nodes-live" class="dim small"></span></h2>
+  <p class="dim small">This node and every node you add. Each extra node runs Linux Node Doctor in agent mode; this page asks its agent with the node's token. Refreshed every 10 seconds.</p>
+  <div class="histscroll" tabindex="0" role="region" aria-label="Nodes">
+    <table id="nodes-table" class="histtable nodestable">
+      <thead><tr><th scope="col">node</th><th scope="col">health</th><th scope="col">score</th><th scope="col">behind</th><th scope="col">peers in/out</th><th scope="col">protocol</th><th scope="col">24 h</th><th scope="col">checked</th><th scope="col">what is wrong</th><th scope="col"><span class="sr">remove</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <form id="nodes-form" class="nodesform" autocomplete="off">
+    <h3 class="sub">add a node</h3>
+    <div class="fields">
+      <label for="n-name">Name</label>
+      <input id="n-name" maxlength="40" placeholder="e.g. backup-node">
+      <span></span><span></span>
+      <label for="n-address">Address</label>
+      <input id="n-address" placeholder="192.168.1.21" aria-describedby="h-n-address">
+      <p class="help" id="h-n-address">The other node's IP. Port 18432 (its agent) is added for you.</p>
+      <label for="n-token">Agent token</label>
+      <input id="n-token" type="password" aria-describedby="h-n-token">
+      <p class="help" id="h-n-token">On that node: <code>sudo grep AGENT_TOKEN /etc/node-doctor/node-doctor.env</code>. Kept on this machine only, never shown again.</p>
+    </div>
+    <p id="nodes-error" class="error" role="alert"></p>
+    <div class="actions left"><button type="submit">Add node</button></div>
+  </form>
+  <div class="actions">
+    <button type="button" id="nodes-close" class="primary">Close</button>
   </div>
 </dialog>
 <script src="app.js"></script>

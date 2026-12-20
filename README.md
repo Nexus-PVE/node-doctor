@@ -97,6 +97,18 @@ In Pi Desktop, install Node Doctor from SoloHost and set:
 
 The token travels in plain HTTP on your LAN. It only unlocks read-only health facts, never control.
 
+### Several nodes on one page
+
+Press **nodes** under the health score (or `m`) to see every node side by side: health, score,
+ledgers behind, peers, protocol, 24 h uptime, when it was last checked and what is wrong. A node
+that does not answer shows as DOWN.
+
+Each extra node needs Linux Node Doctor 0.7.0 or newer installed with `--agent`. On the
+**Nodes** page, enter its name, its LAN IP and its agent token
+(`sudo grep AGENT_TOKEN /etc/node-doctor/node-doctor.env` on that node). The list is kept in this
+machine's data folder, readable by Node Doctor only, and the page never shows a token again. Allow
+port 18432 on each node only from the machine that runs this page.
+
 ### Pi Desktop only (SoloHost)
 
 Install Node Doctor from SoloHost in Pi Desktop. SoloHost runs it in a sealed container
