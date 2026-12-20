@@ -7,7 +7,7 @@ Read-only, standard-library Python, no telemetry.
 
 ![Linux Node Doctor dashboard (demo data)](docs/screenshot.png)
 
-Node Doctor checks your node every minute: sync against Pi mainnet, the peer port, Horizon and
+Node Doctor checks your node every minute by default (choose 1 second to 5 minutes in Settings): sync against Pi mainnet, the peer port, Horizon and
 the history archive, the node's Docker container, disk, memory, swap and clock sync. When something
 is wrong, the doctor panel explains it in plain words and gives fix steps (built-in rules, or any
 OpenAI-compatible model you choose).
@@ -199,16 +199,19 @@ The logo is variant 6 (coral on navy) of the "Nexus by Winteric" family, with th
 
 ## Supported Linux
 
-Any systemd distro with Python 3.8+ (the installer installs Python if it is missing, using apt, dnf,
-yum, pacman or zypper): Debian 11+, Ubuntu 20.04+, Raspberry Pi OS, Fedora, RHEL/Rocky/Alma 9,
-Arch, openSUSE. Docker from the distro, Docker's own repo or the Ubuntu snap. Firewall facts and
-`--allow-from` understand ufw and firewalld. Not supported natively: non-systemd systems such as
-Unraid and Alpine; use the Docker image there.
+The native install needs **systemd**, **Python 3.8 or newer** as `python3` (installed for you with
+apt, dnf, yum, pacman or zypper if Python is missing) and the Pi Node in **Docker** (from the distro,
+Docker's own repo or the Ubuntu snap). Firewall facts and `--allow-from` understand ufw and firewalld.
 
-Every change is install-tested automatically (install, dashboard answers, reinstall, uninstall) on
-Debian 12 and 13, Ubuntu 22.04 and 24.04, Rocky Linux 9, Fedora, Arch and openSUSE Tumbleweed,
-plus Debian 12 and Ubuntu 24.04 on arm64. The unit tests also run on Python 3.8. Other systems in the list above should work but are not in
-that test; if yours fails, please tell us with the install problem form.
+| Status | Systems |
+| --- | --- |
+| **Tested on every change** (install, dashboard answers, reinstall, uninstall) | Debian 12 and 13, Ubuntu 22.04 and 24.04, Rocky Linux 9, Fedora (latest), Arch Linux, openSUSE Tumbleweed on x86-64 (amd64); Debian 12 and Ubuntu 24.04 on ARM64 |
+| **Should work, not in the automatic test** | Raspberry Pi OS 64-bit (based on Debian 12/13), AlmaLinux 9 and RHEL 9 (same base as Rocky 9), Linux Mint and Pop!_OS (based on Ubuntu 22.04/24.04), Ubuntu 26.04 |
+| **Not supported by the native install** | Debian 11 and Ubuntu 20.04 (past end of life; failed in our test). RHEL/Rocky/Alma 8 and openSUSE Leap 15 (their `python3` is 3.6; the installer stops with a clear message). Systems without systemd, such as Alpine and Unraid: use the Docker image there |
+
+The unit tests run on Python 3.8 and 3.13. The dashboard shows the machine's own OS and kernel in
+the system panel (for example "Debian 13 · kernel 6.12..."). If the install fails on your system,
+run `sudo node-doctor report` and send it with the install problem form ([Feedback](#feedback)).
 
 ## What it checks
 
@@ -223,6 +226,16 @@ that test; if yours fails, please tell us with the install problem form.
 | Disk space | Root and the node's data volume | Warn at 85%, fail at 95% |
 | Clock sync | `timedatectl` | A drifting clock stops consensus |
 | Peer connections | `pi-node status` (authenticated peers), else open TCP connections | Open connections include peers still connecting, so they run higher |
+
+**The page, top to bottom:** health score and 24 h strip, the check list and the system panel
+(load, memory, swap, disks, OS and kernel, clock, uptime); the 24 h sync-lag chart and recent
+events; then ledger, container, ports and the doctor. The green dot next to "live" breathes while
+the page is receiving fresh results.
+
+**Check every 1 second** (Settings › Check every) watches your node continuously. To stay polite,
+the public Pi API is still asked at most every 10 s, and history keeps one sample per 15 s plus
+every change of health. A 1 s interval costs some CPU on the node; 30 s or 1 minute is enough for
+most people.
 
 ## Security model
 
