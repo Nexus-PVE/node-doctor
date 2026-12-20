@@ -402,8 +402,8 @@ async function diagnose() {
 
 let mode = "container";
 const SECRET_HELP = {
-  REMOTE_AGENT_TOKEN: ["A token is saved. Leave empty to keep it; type - to remove it.", "Paste the token the installer printed."],
-  ALERT_WEBHOOK_URL: ["A link is saved. Leave empty to keep it; type - to remove it.",
+  REMOTE_AGENT_TOKEN: ["Token saved and hidden. Leave the field as it is to keep it, paste a new token to replace it, or type - to remove it.", "Paste the token the installer printed."],
+  ALERT_WEBHOOK_URL: ["Link saved and hidden. Leave the field as it is to keep it, paste a new link to replace it, or type - to remove it.",
     "Optional. An https link from ntfy.sh, a Discord webhook or a Slack webhook for down/recovered messages."],
 };
 
@@ -419,8 +419,10 @@ async function openSettings(focusId) {
       if (el.type === "password") {
         el.value = "";
         const [isSet, notSet] = SECRET_HELP[el.name];
-        const end = v[`${el.name}_end`] ? ` (ends in …${v[`${el.name}_end`]})` : "";
-        $(`h-${el.name}`).textContent = v[`${el.name}_set`] ? isSet.replace(".", `${end}.`) : notSet;
+        const saved = v[`${el.name}_set`], end = v[`${el.name}_end`];
+        // Show what is stored in the field itself, masked: only the last 4 characters, never the start.
+        el.placeholder = saved ? (end ? `saved  ••••••••••••…${end}` : "saved  ••••••••••••") : "";
+        $(`h-${el.name}`).textContent = saved ? isSet : notSet;
       } else if (v[el.name] !== undefined) {
         el.value = v[el.name];
       }
