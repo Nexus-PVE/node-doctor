@@ -544,6 +544,7 @@ function openFeedback() {
   $("fb-bug").href = `${ISSUES}?template=bug.yml&report=${q}`;
   $("fb-install").href = `${ISSUES}?template=install-problem.yml&report=${q}`;
   $("fb-idea").href = `${ISSUES}?template=idea.yml`;
+  $("fb-note").hidden = true;
   $("feedback").showModal();
   $("feedback-close").focus();
 }
@@ -553,6 +554,23 @@ $("fb-copy").addEventListener("click", async () => {
   $("fb-copy").textContent = "Copied";
   setTimeout(() => { $("fb-copy").textContent = "Copy report"; }, 1500);
 });
+// Some shells (Pi Desktop's app window, strict pop-up blockers) refuse to open a new window.
+// Try it ourselves; when that fails, copy the link and show it so it can be pasted into a browser.
+async function openOutside(ev) {
+  ev.preventDefault();
+  const a = ev.currentTarget, note = $("fb-note");
+  const short = a.href.split("&report=")[0];
+  let w = null;
+  try { w = window.open(a.href, "_blank"); if (w) w.opener = null; } catch (e) { w = null; }
+  let copied = false;
+  try { await navigator.clipboard.writeText(a.href); copied = true; } catch (e) { copied = false; }
+  note.replaceChildren(
+    document.createTextNode(w ? "Opened in your browser. If nothing appeared, " : "This window cannot open your browser. "),
+    document.createTextNode(copied ? "the link is copied: paste it into your browser's address bar. " : "copy this link into your browser: "),
+    el("code", {}, short));
+  note.hidden = false;
+}
+for (const id of ["fb-bug", "fb-install", "fb-idea"]) $(id).addEventListener("click", openOutside);
 $("open-feedback").addEventListener("click", openFeedback);
 $("feedback-close").addEventListener("click", () => $("feedback").close());
 
