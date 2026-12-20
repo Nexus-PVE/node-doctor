@@ -1,6 +1,6 @@
 services:
   web:
-    image: ghcr.io/nexus-pve/node-doctor:0.3.0
+    image: ghcr.io/nexus-pve/node-doctor:0.3.1
     restart: unless-stopped
     labels:
       pi.ui.primary: "true"
