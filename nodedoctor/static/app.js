@@ -51,7 +51,8 @@ function beat() {
 function tick() {
   if (loading || ["lost", "busy"].includes($("live").dataset.state)) return;
   const left = Math.round(nextCheck - (Date.now() / 1000 + skew));
-  setLive("ok", left > 0 ? `live · next check in ${left}s` : "live · checking...");
+  const narrow = window.innerWidth < 1150;
+  setLive("ok", left > 0 ? (narrow ? `live · ${left}s` : `live · next check in ${left}s`) : "live · checking...");
 }
 
 function renderStatus(s) {
@@ -99,6 +100,7 @@ function renderStatus(s) {
     const li = el("li", { class: c.status });
     let text = c.status === "ok" ? (OK_SHORT[c.id] || "ok") : c.detail;
     if (c.id === "peers" && c.status === "ok" && peerText(r, s)) text = peerText(r, s);
+    if (c.id === "consensus" && c.status === "ok") text = c.detail.replace(/\.$/, "");
     li.append(el("span", { class: `st ${c.status}` }, TAG[c.status] || c.status),
       el("span", { class: "name" }, c.label), el("span", { class: "detail", title: c.detail }, text));
     ul.append(li);
@@ -405,11 +407,11 @@ async function diagnose() {
 function renderCore(s) {
   const core = (s.facts || {}).core, list = $("core-list");
   const row = (k, v) => [el("dt", {}, k), el("dd", {}, v)];
-  $("core-age").textContent = core && core.at ? `· ${dur(Math.max(0, (s.now || Date.now() / 1000) - core.at))} ago, refreshed every 5 min` : "";
+  $("core-age").textContent = core && core.at ? `· ${dur(Math.max(0, (s.now || Date.now() / 1000) - core.at))} ago, refreshed every minute` : "";
   if (!core || core.error) {
     list.replaceChildren(...row("", core ? core.error : (s.mode === "container"
       ? "Connect the Node Doctor agent on your Linux node (Settings) to see peer details."
-      : "Not available yet (node container not running, helper older than 0.3.4, or CORE_PEERS=off).")));
+      : "Not available yet (node container not running, or CORE_PEERS=off).")));
     return;
   }
   const rows = [];
@@ -419,14 +421,140 @@ function renderCore(s) {
   if (core.longest_s) extra.push(`longest connection ${dur(core.longest_s)}`);
   if (core.latency_ms !== undefined) extra.push(`typical delay ${core.latency_ms} ms`);
   if (extra.length) rows.push(...row("quality", extra.join(" · ")));
-  const q = core.quorum;
-  if (q && q.agree !== undefined) {
-    const bad = (q.missing || 0) + (q.disagree || 0);
-    rows.push(...row("quorum", `${q.agree} quorum nodes agree${bad ? ` · ${q.missing || 0} missing, ${q.disagree || 0} disagree` : ""}`));
-  }
   if (core.state) rows.push(...row("core state", core.state));
   list.replaceChildren(...rows);
 }
+
+// Network: live ledger activity from the node's own Horizon, plus consensus numbers from the helper.
+let netTimer = null;
+const SVGNS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs, text) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function rate(b) { return b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB/s` : `${Math.round(b / 1e3)} kB/s`; }
+function renderNetChart(rows) {
+  const box = $("net-chart");
+  const W = 600, H = 100, n = rows.length, max = Math.max(1, ...rows.map((r) => r[4]));
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none" });
+  const bw = W / Math.max(n, 1);
+  rows.forEach((r, i) => {
+    const h = r[4] ? Math.max(2, (r[4] / max) * (H - 14)) : 1;
+    const bar = svgEl("rect", { x: (i * bw + 0.5).toFixed(1), y: (H - h).toFixed(1), width: Math.max(1, bw - 1).toFixed(1), height: h.toFixed(1), class: r[4] ? "" : "empty" });
+    bar.append(svgEl("title", {}, `ledger ${r[0].toLocaleString()} · ${plural(r[2], "transaction")} · ${plural(r[4], "operation")}`));
+    svg.append(bar);
+  });
+  svg.append(svgEl("text", { x: 2, y: 10 }, `max ${max}`));
+  box.replaceChildren(svg);
+  box.setAttribute("aria-label", `Operations per ledger over the last ${n} ledgers, at most ${max}`);
+}
+function renderNetwork(d) {
+  const err = $("net-error");
+  err.hidden = !d.error;
+  err.textContent = d.error || "";
+  const kv = (dl, rows) => dl.replaceChildren(...rows.flatMap(([k, v, cls]) => [el("dt", {}, k), el("dd", cls ? { class: cls } : {}, v)]));
+  const rows = d.ledgers || [];
+  if (rows.length) {
+    renderNetChart(rows);
+    $("net-span").textContent = dur(Math.max(0, rows[rows.length - 1][1] - rows[0][1]));
+    $("net-live").textContent = `· ledger ${rows[rows.length - 1][0].toLocaleString()}`;
+  } else {
+    $("net-chart").replaceChildren();
+    $("net-live").textContent = "";
+  }
+  const a = [];
+  if (d.interval_s !== undefined) a.push(["ledger every", `${d.interval_s} s`]);
+  if (d.tx_per_ledger !== undefined) a.push(["transactions", `${d.tx_per_ledger} per ledger${d.tx_per_s !== undefined ? ` · ${d.tx_per_s} per second` : ""}${d.failed ? ` · ${d.failed} failed` : ""}`]);
+  if (d.ops_per_ledger !== undefined) a.push(["operations", `${d.ops_per_ledger} per ledger`]);
+  if (d.capacity !== undefined) a.push(["ledger capacity", `${Math.round(d.capacity * 100)}% used${d.max_tx_set ? ` (room for ${d.max_tx_set.toLocaleString()} operations per ledger)` : ""}`, d.capacity >= 0.9 ? "warn" : ""]);
+  if (d.base_fee !== undefined) a.push(["fees", `${d.base_fee} Pi per operation${d.base_reserve !== undefined ? ` · reserve ${d.base_reserve} Pi` : ""}`]);
+  kv($("net-activity"), a);
+  const c = d.core, b = [];
+  $("net-core-age").textContent = c && c.at ? `· read ${dur(Math.max(0, (d.now || Date.now() / 1000) - c.at))} ago` : "";
+  if (!c) {
+    b.push(["", (lastStatus || {}).mode === "container"
+      ? "Connect the Node Doctor agent on your Linux node (Settings) to see consensus details."
+      : "Not available yet (node container not running, or CORE_PEERS=off)."]);
+  } else {
+    const q = c.quorum || {};
+    if (q.agree !== undefined) {
+      const total = q.agree + (q.missing || 0) + (q.delayed || 0) + (q.disagree || 0);
+      const bad = (q.missing || 0) + (q.disagree || 0);
+      const parts = [`${q.agree} of ${total} agree`];
+      if (q.missing) parts.push(`${q.missing} missing`);
+      if (q.delayed) parts.push(`${q.delayed} delayed`);
+      if (q.disagree) parts.push(`${q.disagree} disagreeing`);
+      if (q.fail_at !== undefined) parts.push(`stops if ${q.fail_at} fail`);
+      b.push(["validators", parts.join(" · "), q.fail_at !== undefined && bad >= q.fail_at ? "fail" : bad || q.delayed ? "warn" : ""]);
+    }
+    if (q.lag_ms !== undefined) b.push(["this node", `${q.lag_ms} ms behind the validators`]);
+    const nw = c.network || {};
+    if (nw.nodes !== undefined) b.push(["wider quorum", `${nw.nodes} nodes${nw.intersection === true ? " · all groups overlap (safe)" : nw.intersection === false ? " · groups do not overlap" : ""}`, nw.intersection === false ? "fail" : ""]);
+    if (c.protocol !== undefined) b.push(["protocol", `node supports ${c.protocol}${d.protocol !== undefined ? ` · network runs ${d.protocol}` : ""}`, d.protocol !== undefined && d.protocol > c.protocol ? "fail" : ""]);
+    if (c.contract_tx_max !== undefined) b.push(["smart contracts", `at most ${plural(c.contract_tx_max, "contract transaction")} per ledger`]);
+    if (c.apply_ms !== undefined) b.push(["ledger apply", `${c.apply_ms} ms typical${c.apply_p99_ms !== undefined ? ` · ${c.apply_p99_ms} ms slowest 1%` : ""}`]);
+    if (c.publish_ok !== undefined) b.push(["history archive", `${c.publish_ok.toLocaleString()} checkpoints published · ${(c.publish_fail || 0).toLocaleString()} failed`, c.publish_fail ? "warn" : ""]);
+    if (c.bytes_in_s !== undefined) b.push(["peer traffic", `${rate(c.bytes_in_s)} in · ${rate(c.bytes_out_s || 0)} out`]);
+  }
+  kv($("net-consensus"), b);
+}
+async function loadNetwork() {
+  try { renderNetwork(await getJSON("api/network")); }
+  catch (e) { renderNetwork({ error: "Node Doctor did not answer. Retrying." }); }
+}
+function openNetwork() {
+  if ($("network").open) return;
+  $("network").showModal();
+  $("network-close").focus();
+  loadNetwork();
+  netTimer = setInterval(loadNetwork, 5000);
+}
+$("network").addEventListener("close", () => { clearInterval(netTimer); netTimer = null; });
+$("open-network").addEventListener("click", openNetwork);
+$("network-close").addEventListener("click", () => $("network").close());
+
+// Feedback: build a report the user can read, then hand off to GitHub in their own browser.
+const ISSUES = "https://github.com/Nexus-PVE/node-doctor/issues/new";
+function maskText(t) {
+  return String(t).replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, "x.x.x.x").replace(/\b[0-9a-f]{0,4}(:[0-9a-f]{0,4}){3,7}\b/gi, "x:x")
+    .replace(/\b[A-Z2-7]{50,}\b/g, "[id]");
+}
+function buildReport() {
+  const s = lastStatus || {}, r = s.report || {}, i = r.info || {}, p = s.platform || {}, f = s.facts || {};
+  const lines = [`Linux Node Doctor ${s.version || "?"} · ${s.mode || "?"} mode${s.demo ? " · demo data" : ""}`];
+  lines.push(`App runs on: ${[p.os, p.arch, p.python && `Python ${p.python}`].filter(Boolean).join(" · ") || "unknown"}`);
+  const node = [i.core_version && `core ${i.core_version}`, i.horizon_version && `horizon ${i.horizon_version}`,
+    i.protocol !== undefined && `protocol ${i.protocol}`, (f.container || {}).image && `image ${(f.container.image.split(":")[1] || f.container.image)}`].filter(Boolean);
+  lines.push(`Node: ${node.join(" · ") || "no details"}`);
+  lines.push(`Health: ${r.score ?? "--"}/100 (${r.level || "unknown"})`);
+  const checks = r.checks || [];
+  lines.push(`Checks: ${checks.map((c) => `${c.id} ${c.status}`).join(", ") || "none yet"}`);
+  for (const c of checks) if (c.status !== "ok") lines.push(`- ${c.label}: ${c.detail}`);
+  if (f.age_s !== undefined) lines.push(`Helper data: ${f.age_s}s old${f.stale ? " (stale)" : ""}${f.agent_error ? ` · agent: ${f.agent_error}` : ""}`);
+  else lines.push("Helper data: none");
+  lines.push(`Browser: ${navigator.userAgent} · ${window.innerWidth}x${window.innerHeight}`);
+  return maskText(lines.join("\n")).slice(0, 3000);
+}
+function openFeedback() {
+  const rep = buildReport();
+  $("fb-report").textContent = rep;
+  const q = encodeURIComponent(rep);
+  $("fb-bug").href = `${ISSUES}?template=bug.yml&report=${q}`;
+  $("fb-install").href = `${ISSUES}?template=install-problem.yml&report=${q}`;
+  $("fb-idea").href = `${ISSUES}?template=idea.yml`;
+  $("feedback").showModal();
+  $("feedback-close").focus();
+}
+$("fb-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("fb-report").textContent); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($("fb-report")); getSelection().removeAllRanges(); getSelection().addRange(r); }
+  $("fb-copy").textContent = "Copied";
+  setTimeout(() => { $("fb-copy").textContent = "Copy report"; }, 1500);
+});
+$("open-feedback").addEventListener("click", openFeedback);
+$("feedback-close").addEventListener("click", () => $("feedback").close());
 
 // Theme: saved in Settings on the server; cached here so the page opens in it without a flash.
 const THEMES = ["default", "dracula", "gruvbox", "nord", "green", "paper"];
@@ -627,7 +755,9 @@ $("recheck").addEventListener("click", recheck);
 $("diagnose").addEventListener("click", diagnose);
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-  if ($("settings").open || $("terminal").open) return;
+  if ($("settings").open || $("terminal").open || $("network").open || $("feedback").open) return;
+  if (e.key === "f") { e.preventDefault(); openFeedback(); }
+  if (e.key === "n") { e.preventDefault(); openNetwork(); }
   if (e.key === "t") { e.preventDefault(); openTerminal(); }
   if (e.key === "s") { e.preventDefault(); openSettings(); }
   if (e.key === "r") recheck();

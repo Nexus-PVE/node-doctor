@@ -72,10 +72,14 @@ class CollectTest(unittest.TestCase):
         for argv in r.calls:
             if argv not in execs:
                 self.assertIn(tuple(argv[:2]), READ_ONLY, argv)
-        # The only thing ever run inside the node container: two fixed read-only GETs.
+        # The only things ever run inside the node container: four fixed read-only GETs
+        # and the process list.
+        allowed = [f"http://127.0.0.1:11626/{p}" for p in ("info", "peers", "upgrades?mode=get", "metrics")]
         for argv in execs:
+            if argv[3:] == ["supervisorctl", "status"]:
+                continue
             self.assertEqual(argv[3:7], ["curl", "-s", "-m", "3"])
-            self.assertIn(argv[7], ("http://127.0.0.1:11626/info", "http://127.0.0.1:11626/peers"))
+            self.assertIn(argv[7], allowed)
             self.assertEqual(len(argv), 8)
 
     def test_no_docker(self):
@@ -174,10 +178,17 @@ class CorePeersTest(unittest.TestCase):
                  "outbound": [{"address": "198.51.100.9:31402", "elapsed": 50, "id": "GCCC", "latency": 120, "ver": "v28.0.0"}]},
              "pending_peers": {"inbound": None, "outbound": [{"address": "198.51.100.1:31402"}]}}
 
+    UPGRADES = {"fee": {"nullopt": True}, "version": {"nullopt": True}, "time": "1970-01-01T00:00:00Z"}
+    METRICS = {"metrics": {"ledger.ledger.close": {"type": "timer", "median": 10.7749, "99%": 21.5183},
+                           "history.publish.success": {"count": 3448}, "history.publish.failure": {"count": 0},
+                           "overlay.byte.read": {"1_min_rate": 105234.4}, "secret.thing": {"count": 1}}}
+
     def runner(self, calls):
         def run(argv):
             calls.append(argv)
-            return json.dumps(self.INFO if argv[-1].endswith("/info") else self.PEERS)
+            tail = argv[-1].rsplit("/", 1)[-1]
+            return json.dumps({"info": self.INFO, "peers": self.PEERS, "upgrades?mode=get": self.UPGRADES,
+                               "metrics": self.METRICS}[tail])
         return run
 
     def test_numbers_only_and_fixed_commands(self):
@@ -186,17 +197,50 @@ class CorePeersTest(unittest.TestCase):
         self.assertEqual((c["peers_in"], c["peers_out"], c["pending"]), (2, 1, 1))
         self.assertEqual(c["versions"], [["v28.0.1", 2], ["v28.0.0", 1]])
         self.assertEqual((c["longest_s"], c["latency_ms"]), (9000, 120))
-        self.assertEqual(c["quorum"], {"agree": 3, "missing": 1, "disagree": 0, "fail_at": 2})
+        self.assertEqual(c["quorum"], {"agree": 3, "missing": 1, "disagree": 0, "fail_at": 2,
+                                       "phase": "EXTERNALIZE"})
+        self.assertEqual((c["apply_ms"], c["apply_p99_ms"], c["publish_ok"], c["publish_fail"], c["bytes_in_s"]),
+                         (10.8, 21.5, 3448, 0, 105234))
+        self.assertIs(c["upgrade_pending"], False)
         dumped = json.dumps(c)
-        for leak in ("203.0.113", "198.51.100", "GAAA", "GSECRETID", "abc"):
+        for leak in ("203.0.113", "198.51.100", "GAAA", "GSECRETID", "abc", "secret"):
             self.assertNotIn(leak, dumped)
         self.assertEqual(calls, [["docker", "exec", "mainnet", "curl", "-s", "-m", "3", f"http://127.0.0.1:11626/{p}"]
-                                 for p in ("info", "peers")])
+                                 for p in ("info", "peers", "upgrades?mode=get", "metrics")])
+
+    def test_extras_are_optional_and_network_summary(self):
+        def run(argv):
+            if argv[-1].endswith(("/info", "/peers")):
+                return json.dumps(self.INFO if argv[-1].endswith("/info") else self.PEERS)
+            return "not json"
+        c = collect.core_facts(run, "mainnet", None, 1.0)
+        self.assertNotIn("error", c)
+        self.assertNotIn("apply_ms", c)
+        info = {"info": {"protocol_version": 28, "ledger": {"version": 28, "maxSorobanTxSetSize": 1},
+                         "quorum": {"qset": {"agree": 3, "lag_ms": 63},
+                                    "transitive": {"node_count": 8, "intersection": True, "critical": None}}}}
+        s = collect.summarise_core(info, {})
+        self.assertEqual(s["network"], {"nodes": 8, "intersection": True})
+        self.assertEqual((s["protocol"], s["contract_tx_max"], s["quorum"]["lag_ms"]), (28, 1, 63))
+        self.assertTrue(collect.summarise_extra({"version": {"data": 29}}, None)["upgrade_pending"])
+
+    def test_process_list(self):
+        text = ("horizon                          RUNNING   pid 123, uptime 12 days, 17:29:46\n"
+                "postgresql                       FATAL     Exited too quickly\n"
+                "stellar-core                     RUNNING   pid 122, uptime 12 days, 17:29:46\n")
+        calls = []
+        p = collect.proc_facts(lambda a: (calls.append(a), text)[1], "mainnet")
+        self.assertEqual(p, {"horizon": "RUNNING", "postgresql": "FATAL", "stellar-core": "RUNNING"})
+        self.assertEqual(calls, [["docker", "exec", "mainnet", "supervisorctl", "status"]])
+        self.assertIsNone(collect.proc_facts(lambda a: "", "mainnet"))
+        def boom(a):
+            raise OSError("x")
+        self.assertIsNone(collect.proc_facts(boom, "mainnet"))
 
     def test_cached_off_and_failures(self):
         calls = []
         prev = {"at": 1000.0, "peers_in": 1}
-        self.assertIs(collect.core_facts(self.runner(calls), "mainnet", prev, 1100.0), prev)
+        self.assertIs(collect.core_facts(self.runner(calls), "mainnet", prev, 1040.0), prev)
         self.assertEqual(calls, [])
         with unittest.mock.patch.dict(os.environ, {"CORE_PEERS": "off"}):
             self.assertIsNone(collect.core_facts(self.runner(calls), "mainnet", None, 1.0))
@@ -220,6 +264,23 @@ class SystemChecksTest(unittest.TestCase):
     def test_healthy(self):
         c = self.by_id(facts())
         self.assertEqual({k: v.status for k, v in c.items()}, {"container": "ok", "disk": "ok", "clock": "ok"})
+
+    def test_consensus_and_services(self):
+        ok = self.by_id(facts(core={"quorum": {"agree": 3, "missing": 0, "delayed": 0, "disagree": 0,
+                                                "fail_at": 2, "lag_ms": 63}},
+                              procs={"horizon": "RUNNING", "postgresql": "RUNNING", "stellar-core": "RUNNING"}))
+        self.assertEqual(ok["consensus"].status, "ok")
+        self.assertEqual(ok["consensus"].detail, "3 of 3 validators agree, 63 ms behind.")
+        self.assertIn("3 services up", ok["container"].detail)
+        one = self.by_id(facts(core={"quorum": {"agree": 2, "missing": 1, "fail_at": 2}}))
+        self.assertEqual(one["consensus"].status, "warn")
+        self.assertIn("1 missing", one["consensus"].detail)
+        two = self.by_id(facts(core={"quorum": {"agree": 1, "missing": 1, "disagree": 1, "fail_at": 2}}))
+        self.assertEqual(two["consensus"].status, "fail")
+        self.assertNotIn("consensus", self.by_id(facts(core={"error": "x"})))
+        down = self.by_id(facts(procs={"horizon": "RUNNING", "postgresql": "FATAL", "stellar-core": "RUNNING"}))
+        self.assertEqual(down["container"].status, "fail")
+        self.assertIn("database is not running", down["container"].detail)
 
     def test_stopped_container_fails_and_scores(self):
         extra = system.system_checks(facts(container={"name": "mainnet", "state": "exited", "oom_killed": True}))
@@ -670,3 +731,84 @@ class SettingsTest(unittest.TestCase):
         f = facts(container={"name": "m", "state": "running", "peers_in": 0, "peers_out": 7})
         c = {x.id: x for x in system.system_checks(f, expect_inbound=False)}
         self.assertEqual(c["peers"].status, "ok")
+
+
+class NetworkViewTest(unittest.TestCase):
+    def ledgers(self, n=4):
+        recs = [{"sequence": 100 - k, "closed_at": f"2026-12-20T07:42:{44 - 5 * k:02d}Z",
+                 "successful_transaction_count": k, "failed_transaction_count": 1 if k == 1 else 0,
+                 "operation_count": 10 * k, "base_fee_in_stroops": 100000, "base_reserve_in_stroops": 4900000,
+                 "protocol_version": 28, "max_tx_set_size": 1000, "hash": "deadbeef", "header_xdr": "AAAA"}
+                for k in range(n)]
+        return {"_embedded": {"records": recs}}
+
+    def test_counts_only(self):
+        v = checks.network_view(self.ledgers(), {"ledger_capacity_usage": "0.04"},
+                                {"at": 5, "quorum": {"agree": 3}, "peers_in": 9, "versions": [["v1", 2]]})
+        self.assertEqual([r[0] for r in v["ledgers"]], [97, 98, 99, 100])
+        self.assertEqual(v["ledgers"][-1][2:], [0, 0, 0])
+        self.assertEqual((v["interval_s"], v["tx_per_ledger"], v["ops_per_ledger"], v["failed"]), (5.0, 1.0, 10.0, 1))
+        self.assertEqual((v["base_fee"], v["base_reserve"], v["capacity"], v["protocol"]), (0.01, 0.49, 0.04, 28))
+        self.assertEqual(v["core"], {"at": 5, "quorum": {"agree": 3}})
+        self.assertNotIn("deadbeef", json.dumps(v))
+
+    def test_bad_input(self):
+        self.assertEqual(checks.network_view(None, None), {"ledgers": []})
+        self.assertEqual(checks.network_view({"_embedded": {"records": ["x", {"sequence": "a"}]}}, "x",
+                                             {"error": "no"}), {"ledgers": []})
+
+    def test_protocol_ready(self):
+        ok = checks.Check("horizon", "Node API (Horizon)", "ok", "Core ledger 1")
+        same = checks.protocol_ready(ok, {"core_supported_protocol_version": 28}, {"current_protocol_version": 28})
+        self.assertIs(same, ok)
+        late = checks.protocol_ready(ok, {"core_supported_protocol_version": 28}, {"current_protocol_version": 29})
+        self.assertEqual(late.status, "fail")
+        self.assertIn("protocol 29", late.detail)
+        self.assertIs(checks.protocol_ready(ok, {}, {"current_protocol_version": 29}), ok)
+        self.assertIs(checks.protocol_ready(ok, None, None), ok)
+
+    def test_app_network_endpoint(self):
+        calls = []
+
+        def fetch(url, timeout):
+            calls.append(url)
+            if "/ledgers" in url:
+                return self.ledgers()
+            if "/fee_stats" in url:
+                raise urllib.error.URLError("no fee stats")
+            raise AssertionError(url)
+        with tempfile.TemporaryDirectory() as d:
+            cfg = dict(server.load_config({"DATA_DIR": d, "NODE_HOST": "node"}), port_scan=False)
+            app = server.App(cfg, Store(str(Path(d) / "s.json")), fetch, up)
+            v = app.network()
+            self.assertEqual(len(v["ledgers"]), 4)
+            self.assertNotIn("capacity", v)
+            self.assertIs(app.network(), v)          # cached
+            self.assertEqual(calls, ["http://node:31401/ledgers?order=desc&limit=60", "http://node:31401/fee_stats"])
+            app2 = server.App(dict(cfg, horizon_url=""), Store(str(Path(d) / "t.json")), fetch, up)
+            self.assertIn("error", app2.network())
+
+            def dead(url, timeout):
+                raise urllib.error.URLError("refused")
+            app3 = server.App(cfg, Store(str(Path(d) / "u.json")), dead, up)
+            self.assertIn("did not answer", app3.network()["error"])
+
+
+class FeedbackTest(unittest.TestCase):
+    def test_platform_info_has_no_host_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "os-release"
+            p.write_text('NAME="Debian"\nPRETTY_NAME="Debian GNU/Linux 13 (trixie)"\n')
+            info = system.platform_info(str(p))
+            self.assertEqual(info["os"], "Debian GNU/Linux 13 (trixie)")
+            self.assertEqual(set(info), {"os", "python", "arch"})
+            self.assertNotIn("os", system.platform_info(str(Path(d) / "missing")))
+
+    def test_issue_forms_exist_and_match_the_app(self):
+        root = Path(__file__).resolve().parent.parent
+        js = (root / "nodedoctor" / "static" / "app.js").read_text()
+        for name in ("bug.yml", "install-problem.yml", "idea.yml"):
+            text = (root / ".github" / "ISSUE_TEMPLATE" / name).read_text()
+            self.assertIn(f"template={name}", js)
+            if name != "idea.yml":
+                self.assertIn("id: report", text)

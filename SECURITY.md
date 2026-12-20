@@ -36,11 +36,17 @@ Only the latest release gets fixes.
   nothing on your computer outside the container changes. If the new code does not start, the
   image's own version runs instead. There is no automatic mode for this copy. Like any update, it
   trusts whoever controls the repository. Removing the app's data volume returns it to the image.
-- Peer details (0.3.4+): the helper asks the node from inside its own container
-  (`docker exec <container> curl http://127.0.0.1:11626/info` and `/peers`), so stellar-core's
+- Peer and consensus details: the helper asks the node from inside its own container
+  (`docker exec <container> curl http://127.0.0.1:11626/<path>`), so stellar-core's
   admin port never has to be opened. That port has no password and also accepts control
-  commands: keep it closed to the network. Node Doctor calls only those two read-only paths,
-  keeps counts, versions, connection age and delay, and drops peer addresses and node ids.
+  commands: keep it closed to the network. Node Doctor calls only four fixed read-only paths
+  (`info`, `peers`, `upgrades?mode=get` since 0.4.0, `metrics` since 0.4.0), keeps counts,
+  versions, timings and validator agreement numbers, and drops peer addresses and node ids.
+  Since 0.4.0 it also runs `docker exec <container> supervisorctl status` to see whether the
+  database, core and Horizon inside the container are running; only names and states are kept.
+- Network view (0.4.0+): the app reads `/ledgers?order=desc&limit=60` and `/fee_stats` from your
+  node's own Horizon (port 31401) while the view is open. It keeps ledger numbers, close times
+  and transaction and operation counts. It reads no accounts, hashes or transaction contents.
   `CORE_PEERS=off` in `/etc/node-doctor/node-doctor.env` turns it off. The old Pi Desktop option
   that asked you to open port 11626 has been removed.
 - Terminal: the dashboard only shows an `ssh` command and an `ssh://` link for your own terminal.

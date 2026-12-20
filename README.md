@@ -126,8 +126,30 @@ command for anything else (PowerShell on Windows). It uses your own SSH keys; No
 commands for you and holds no SSH key. Set the login (`you@192.168.1.20` or an alias from
 `~/.ssh/config`) in Settings › SSH login. The same dialog shows the latest `pi-node status` report.
 
-The same window shows **peer details**: how many peers are connected in each direction, which
-node versions they run, connection age and typical delay, and quorum agreement. The helper reads
+### Feedback
+
+Press **Feedback** (key `f`) to report a problem or suggest an idea. The app shows a short report
+(versions and check results, addresses masked, no tokens) and opens the project's GitHub issue
+form in your own browser with it filled in. Node Doctor sends nothing by itself and has no
+usage tracking. If the installer fails before the dashboard opens, use the
+[install problem form](https://github.com/Nexus-PVE/node-doctor/issues/new?template=install-problem.yml).
+
+### Network view
+
+Press **Network** (key `n`) for what your own node sees on the network right now: operations per
+ledger for the last five minutes, the ledger interval, transactions per second, how full ledgers
+are, and fees. Below it, **consensus**: how many of the validators your node listens to agree,
+how far your node is behind them, the size of the wider quorum, the protocol your node supports
+against the one the network runs, and whether history checkpoints publish without failures. The
+activity half works everywhere; the consensus half needs the Linux helper (or the agent).
+
+The checks list has a **Consensus** row from the same data. It warns when a validator is missing
+or delayed and fails when too few agree to close ledgers. The **Node container** row also fails
+when the database, core or Horizon inside the container has stopped, and **Node API** fails when
+the network has moved to a protocol your node does not support yet.
+
+The Terminal window shows **peer details**: how many peers are connected in each direction, which
+node versions they run, connection age and typical delay. The helper reads
 them inside the node's own container, so the node's admin port (11626) stays closed. No peer
 addresses are shown or stored.
 
@@ -177,7 +199,7 @@ Unraid and Alpine; use the Docker image there.
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | empty | Any OpenAI-compatible endpoint |
 | `ALERT_WEBHOOK_URL` | empty | https ntfy, Discord or Slack webhook for down/recovered alerts |
 | `PUBLIC_HORIZON_URL` | `https://api.mainnet.minepi.com` | Public reference ledger |
-| `CORE_PEERS` | on | Linux helper: peer details read from the node's local admin port (set `off` to disable) |
+| `CORE_PEERS` | on | Linux helper: peer, consensus and service details read inside the node container (set `off` to disable) |
 
 ## Develop
 

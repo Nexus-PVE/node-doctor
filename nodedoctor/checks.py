@@ -107,6 +107,8 @@ def node_info(root: Any, public_root: Any, now: float) -> dict:
         info["core_version"] = root.get("core_version")
         info["horizon_version"] = root.get("horizon_version")
         info["protocol"] = _int(root.get("current_protocol_version"))
+        info["supported_protocol"] = (_int(root.get("core_supported_protocol_version"))
+                                      or _int(root.get("supported_protocol_version")))
         info["last_close_age_s"] = _iso_age(root.get("history_latest_ledger_closed_at"), now)
         core, ing = _int(root.get("core_latest_ledger")), _int(root.get("ingest_latest_ledger"))
         if ing is None:
@@ -162,6 +164,19 @@ def check_horizon(base: str, fetch: Fetch, timeout: float) -> tuple[Check, int |
     if hist is not None:
         detail += f", ingested {hist:,}"
     return Check("horizon", "Node API (Horizon)", OK, detail, core), core
+
+
+def protocol_ready(check: Check, root: Any, public_root: Any) -> Check:
+    """Upgrade readiness: the network's protocol must not be newer than this node supports."""
+    if check.status != OK or not isinstance(root, dict) or not isinstance(public_root, dict):
+        return check
+    net = _int(public_root.get("current_protocol_version"))
+    sup = _int(root.get("core_supported_protocol_version")) or _int(root.get("supported_protocol_version"))
+    if net is None or sup is None or net <= sup:
+        return check
+    return Check(check.id, check.label, FAIL,
+                 f"The network runs protocol {net}, but this node only supports up to {sup}. "
+                 "Update the node's container to the latest release.", check.value)
 
 
 def check_history(url: str, fetch: Fetch, timeout: float) -> tuple[Check, int | None]:
@@ -227,7 +242,7 @@ def check_sync(local: int | None, public: int | None, local_is_checkpoint: bool)
 def score_checks(checks: list[Check]) -> tuple[int, str]:
     """0-100 score and an overall level. Unknown checks neither help nor hurt."""
     weights = {"sync": 50, "peer": 25, "horizon": 15, "history": 10,
-               "container": 15, "disk": 10, "clock": 5, "peers": 10}
+               "container": 15, "disk": 10, "clock": 5, "peers": 10, "consensus": 10}
     got = total = 0.0
     worst = OK
     for c in checks:
@@ -243,6 +258,61 @@ def score_checks(checks: list[Check]) -> tuple[int, str]:
     score = round(100 * got / total)
     level = worst if worst != OK else (OK if score >= 80 else WARN)
     return score, level
+
+
+def _iso_ts(ts: Any) -> float | None:
+    if not isinstance(ts, str):
+        return None
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def network_view(ledgers: Any, fee: Any, core: dict | None = None) -> dict:
+    """Recent network activity from the node's own Horizon: counts and times per ledger.
+    No accounts, hashes or transaction contents are read."""
+    recs = ((ledgers or {}).get("_embedded") or {}).get("records") if isinstance(ledgers, dict) else None
+    rows = []
+    for r in (recs if isinstance(recs, list) else [])[:120]:
+        if not isinstance(r, dict):
+            continue
+        seq, t = _int(r.get("sequence")), _iso_ts(r.get("closed_at"))
+        if seq is None or t is None:
+            continue
+        rows.append([seq, round(t), _int(r.get("successful_transaction_count")) or 0,
+                     _int(r.get("failed_transaction_count")) or 0, _int(r.get("operation_count")) or 0])
+    rows.sort()
+    out: dict = {"ledgers": rows}
+    if len(rows) > 1:
+        span = rows[-1][1] - rows[0][1]
+        n = len(rows) - 1
+        tx = sum(r[2] for r in rows[1:])
+        out["interval_s"] = round(span / n, 2) if span > 0 else None
+        out["tx_per_ledger"] = round(tx / n, 1)
+        out["ops_per_ledger"] = round(sum(r[4] for r in rows[1:]) / n, 1)
+        out["tx_per_s"] = round(tx / span, 2) if span > 0 else None
+        out["failed"] = sum(r[3] for r in rows[1:])
+    newest = next((r for r in (recs or []) if isinstance(r, dict)), {}) if isinstance(recs, list) else {}
+    for key, name in (("base_fee", "base_fee_in_stroops"), ("base_reserve", "base_reserve_in_stroops")):
+        v = _int(newest.get(name))
+        if v is not None:
+            out[key] = v / 1e7
+    for key, name in (("protocol", "protocol_version"), ("max_tx_set", "max_tx_set_size")):
+        v = _int(newest.get(name))
+        if v is not None:
+            out[key] = v
+    if isinstance(fee, dict):
+        try:
+            out["capacity"] = float(fee.get("ledger_capacity_usage"))
+        except (TypeError, ValueError):
+            pass
+    if core and "error" not in core:
+        keep = ("quorum", "network", "apply_ms", "apply_p99_ms", "publish_ok", "publish_fail", "bytes_in_s",
+                "bytes_out_s", "contract_tx_max", "upgrade_pending", "protocol", "at")
+        out["core"] = {k: core[k] for k in keep if k in core}
+    return {k: v for k, v in out.items() if v is not None}
 
 
 def scan_ports(host: str, probe: Probe, timeout: float, first: int = 31400, last: int = 31409) -> dict:
@@ -286,11 +356,12 @@ def run_checks(cfg: dict, fetch: Fetch = fetch_json, probe: Probe = tcp_open, no
         s_check = Check("sync", "Sync", FAIL, msg)
         p_check = Check("peer", "Peer port", FAIL,
                         f"No answer on port {p_check.value} at {where}.", p_check.value)
+    root_url = cfg.get("horizon_url", "").rstrip("/") + "/"
+    pub_url = cfg.get("public_url", "").rstrip("/") + "/"
+    h_check = protocol_ready(h_check, seen.get(root_url), seen.get(pub_url))
     checks = [s_check, p_check, h_check, a_check, pub_check] + list(extra or [])
     score, level = score_checks(checks)
     t = now if now is not None else time.time()
-    root_url = cfg.get("horizon_url", "").rstrip("/") + "/"
-    pub_url = cfg.get("public_url", "").rstrip("/") + "/"
     info = node_info(seen.get(root_url), seen.get(pub_url), time.time())
     info.update(core_peers(cfg.get("core_admin_url", ""), fetch, timeout))
     if cfg.get("port_scan", True) and not unreachable:
