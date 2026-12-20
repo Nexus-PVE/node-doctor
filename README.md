@@ -14,6 +14,8 @@ Not affiliated with or endorsed by the Pi Core Team.
 
 ## Start here
 
+**Step-by-step guide for new users: [docs/INSTALL.md](docs/INSTALL.md).**
+
 Where does your Pi Node run?
 
 - **On a Linux machine, and you check it on that machine (or over SSH):**
