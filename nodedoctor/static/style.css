@@ -35,6 +35,10 @@ h1, h2, p, ul, ol, dl { margin: 0; }
 }
 .keys { border-bottom: 0; border-top: 1px solid var(--line); padding: 4px 6px; }
 .topbar h1 { font-size: 1rem; font-weight: 600; }
+.topbar > * { flex-shrink: 0; }
+#host, #node { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1440px) { #checked { display: none; } }
+@media (max-width: 1150px) { .topbar .sep, #node { display: none; } }
 .brand { color: var(--accent); }
 .sep { color: var(--line); }
 .tag { padding: 0 6px; border: 1px solid currentColor; border-radius: 2px; font-size: 0.86rem; }
