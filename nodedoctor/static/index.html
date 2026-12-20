@@ -52,7 +52,7 @@
       </div>
     </div>
     <div class="strip-wrap">
-      <div class="label dim"><span>24 h</span><span id="strip-note"></span></div>
+      <div class="label dim"><span>24 h</span><button id="open-history" type="button" class="linkbtn" title="Uptime for the last 7 days and the list of incidents (h)" aria-haspopup="dialog">7-day history</button><span id="strip-note"></span></div>
       <div id="strip" class="strip" role="img" aria-label="Health over the last 24 hours"></div>
     </div>
   </section>
@@ -104,7 +104,7 @@
 </main>
 
 <footer class="keys">
-  <span class="dim small"><kbd>r</kbd> check now &nbsp;<kbd>n</kbd> network &nbsp;<kbd>t</kbd> terminal &nbsp;<kbd>s</kbd> settings</span>
+  <span class="dim small"><kbd>r</kbd> check now &nbsp;<kbd>n</kbd> network &nbsp;<kbd>h</kbd> history &nbsp;<kbd>t</kbd> terminal &nbsp;<kbd>s</kbd> settings</span>
   <button id="diagnose" type="button"><kbd>d</kbd> Ask doctor</button>
   <button id="open-feedback" type="button" title="Report a problem or suggest an idea (f)" aria-haspopup="dialog"><kbd>f</kbd> Feedback</button>
   <span class="grow"></span>
@@ -230,6 +230,27 @@
   <p class="help small">The buttons open GitHub in your browser with the report filled in. You need a free GitHub account. Never post your agent token, wallet phrase or node seed.</p>
   <div class="actions">
     <button type="button" id="feedback-close">Close</button>
+  </div>
+</dialog>
+<dialog id="history" aria-labelledby="history-title">
+  <h2 id="history-title">History <span id="hist-node" class="dim small"></span></h2>
+  <p class="dim small">Kept on this machine for 7 days. Time when Node Doctor itself was not running is shown as not monitored, never as healthy.</p>
+  <p id="hist-error" class="error" role="alert" hidden></p>
+  <dl id="hist-summary" class="kv corekv netkv"></dl>
+  <h3 class="sub">uptime by day <span class="dim small">share of checks without a failure</span></h3>
+  <div id="hist-days" class="histdays"></div>
+  <h3 class="sub">incidents <span id="hist-count" class="dim small"></span></h3>
+  <div class="histscroll" tabindex="0" role="region" aria-label="Incidents">
+    <table id="hist-incidents" class="histtable">
+      <thead><tr><th scope="col">started</th><th scope="col">lasted</th><th scope="col">what failed</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p id="hist-none" class="dim" hidden>No incidents in the last 7 days.</p>
+  </div>
+  <div class="actions">
+    <span id="hist-copied" class="dim small" role="status"></span>
+    <button type="button" id="hist-copy">Copy report</button>
+    <button type="button" id="history-close" class="primary">Close</button>
   </div>
 </dialog>
 <dialog id="network" aria-labelledby="network-title">

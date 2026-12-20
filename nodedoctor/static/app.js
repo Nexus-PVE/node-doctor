@@ -36,6 +36,7 @@ function dur(sec) {
   if (sec < 172800) return `${Math.round(sec / 3600)}h`;
   return `${Math.floor(sec / 86400)}d ${Math.round((sec % 86400) / 3600)}h`;
 }
+const kv = (dl, rows) => dl.replaceChildren(...rows.flatMap(([k, v, cls]) => [el("dt", {}, k), el("dd", cls ? { class: cls } : {}, v)]));
 const level = (pct, warn, fail) => (pct >= fail ? "fail" : pct >= warn ? "warn" : "ok");
 
 let nextCheck = 0, skew = 0, lastFacts = null, loading = false;
@@ -454,7 +455,6 @@ function renderNetwork(d) {
   const err = $("net-error");
   err.hidden = !d.error;
   err.textContent = d.error || "";
-  const kv = (dl, rows) => dl.replaceChildren(...rows.flatMap(([k, v, cls]) => [el("dt", {}, k), el("dd", cls ? { class: cls } : {}, v)]));
   const rows = d.ledgers || [];
   if (rows.length) {
     renderNetChart(rows);
@@ -500,6 +500,85 @@ function renderNetwork(d) {
   }
   kv($("net-consensus"), b);
 }
+// History: uptime per day and incidents for the 7 days kept on this machine.
+let histData = null;
+const pct = (v) => (v === null || v === undefined ? "no data" : `${v >= 99.995 ? 100 : v.toFixed(v >= 99.9 ? 2 : 1)}%`);
+const dayName = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+const when = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const longDur = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
+function incidentLasted(i) {
+  return longDur(i.duration_s) + (i.ongoing ? ", still going" : i.cut ? " at least (monitoring stopped)" : "");
+}
+function windowLine(w) {
+  if (!w.n) return "no data yet";
+  return `${pct(w.uptime)} · ${plural(w.incidents, "incident")}${w.down_s ? ` · ${longDur(w.down_s)} down` : ""} · monitored ${longDur(w.monitored_s)}`;
+}
+function renderHistoryReport(d) {
+  histData = d.error ? null : d;
+  $("hist-error").hidden = !d.error;
+  $("hist-error").textContent = d.error || "";
+  $("hist-copy").disabled = !!d.error;
+  if (d.error) return;
+  $("hist-node").textContent = d.node_name ? `· ${d.node_name}` : "";
+  kv($("hist-summary"), [["last 24 h", windowLine(d.day), d.day.uptime !== null && d.day.uptime < 99 ? "warn" : ""],
+    ["last 7 days", windowLine(d.week), d.week.uptime !== null && d.week.uptime < 99 ? "warn" : ""]]);
+  const days = $("hist-days");
+  days.replaceChildren();
+  d.days.forEach((b, i) => {
+    const col = el("div", { class: "histday" });
+    const bar = el("div", { class: "histbar", role: "img", "aria-label": `${dayName(b.start + 43200)}: ${b.n ? `${pct(b.uptime)} without a failure, monitored ${longDur(b.monitored_s)}` : "not monitored"}` });
+    if (b.n) {
+      const seg = (cls, grow) => { const n = el("i", { class: cls }); n.style.flexGrow = String(grow); bar.append(n); };
+      for (const k of ["fail", "warn", "ok"]) if (b[k]) seg(k, b[k]);
+      const span = i === d.days.length - 1 ? d.now - b.start : 86400;
+      const off = Math.max(0, span - b.monitored_s - 900);
+      if (off > 3600) seg("off", Math.round(b.n * off / Math.max(1, b.monitored_s)));
+    } else bar.append(el("i", { class: "off" }));
+    bar.title = bar.getAttribute("aria-label");
+    col.append(bar, el("span", { class: b.n && b.uptime < 99 ? "warn" : "" }, b.n ? pct(b.uptime) : "no data"),
+      el("span", { class: "dim small" }, i === d.days.length - 1 ? "today" : dayName(b.start + 43200)));
+    days.append(col);
+  });
+  const body = $("hist-incidents").tBodies[0];
+  body.replaceChildren();
+  for (const i of d.incidents) {
+    const tr = el("tr", i.ongoing ? { class: "fail" } : {});
+    tr.append(el("td", {}, when(i.start)), el("td", {}, incidentLasted(i)), el("td", {}, (i.checks || []).join(", ") || "not recorded"));
+    body.append(tr);
+  }
+  $("hist-incidents").hidden = !d.incidents.length;
+  $("hist-none").hidden = !!d.incidents.length;
+  $("hist-count").textContent = d.incident_count > d.incidents.length ? `latest ${d.incidents.length} of ${d.incident_count}` : "";
+}
+function historyText(d) {
+  const lines = [`Linux Node Doctor ${d.version} · uptime report${d.node_name ? ` · ${d.node_name}` : ""}${d.demo ? " · demo data" : ""}`,
+    `Made ${when(d.now)}`,
+    `Last 24 h:   ${windowLine(d.day)}`,
+    `Last 7 days: ${windowLine(d.week)}`, "", "By day (share of checks without a failure):"];
+  d.days.forEach((b) => lines.push(`  ${dayName(b.start + 43200).padEnd(12)} ${b.n ? `${pct(b.uptime).padEnd(7)} monitored ${longDur(b.monitored_s)}` : "not monitored"}`));
+  lines.push("", d.incidents.length ? "Incidents (newest first):" : "No incidents in the last 7 days.");
+  for (const i of d.incidents) lines.push(`  ${when(i.start)} · ${incidentLasted(i)} · ${(i.checks || []).join(", ") || "not recorded"}`);
+  return lines.join("\n");
+}
+async function loadHistoryReport() {
+  try { renderHistoryReport(await getJSON(`api/report?tz=${new Date().getTimezoneOffset()}`)); }
+  catch (e) { renderHistoryReport({ error: "Node Doctor did not answer. Close and try again." }); }
+}
+function openHistory() {
+  if ($("history").open) return;
+  $("hist-copied").textContent = "";
+  $("history").showModal();
+  $("history-close").focus();
+  loadHistoryReport();
+}
+$("open-history").addEventListener("click", openHistory);
+$("history-close").addEventListener("click", () => $("history").close());
+$("hist-copy").addEventListener("click", async () => {
+  if (!histData) return;
+  try { await navigator.clipboard.writeText(historyText(histData)); $("hist-copied").textContent = "Report copied."; }
+  catch (e) { $("hist-copied").textContent = "Could not copy in this window."; }
+});
+
 async function loadNetwork() {
   try { renderNetwork(await getJSON("api/network")); }
   catch (e) { renderNetwork({ error: "Node Doctor did not answer. Retrying." }); }
@@ -776,6 +855,7 @@ document.addEventListener("keydown", (e) => {
   if ($("settings").open || $("terminal").open || $("network").open || $("feedback").open) return;
   if (e.key === "f") { e.preventDefault(); openFeedback(); }
   if (e.key === "n") { e.preventDefault(); openNetwork(); }
+  if (e.key === "h") { e.preventDefault(); openHistory(); }
   if (e.key === "t") { e.preventDefault(); openTerminal(); }
   if (e.key === "s") { e.preventDefault(); openSettings(); }
   if (e.key === "r") recheck();

@@ -23,7 +23,7 @@ from . import alerts, checks, doctor, selfupdate, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.4.2"
+VERSION = "0.5.0"
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
 UPDATE_DIR = "/var/lib/node-doctor/update"
 UPDATE_UNIT = "/etc/systemd/system/node-doctor-update.path"
@@ -492,6 +492,13 @@ class App:
         self._net = (now, out)
         return out
 
+    def history_report(self, tz_minutes: int = 0) -> dict:
+        """tz_minutes: the browser's Date.getTimezoneOffset() (minutes west of UTC)."""
+        off = -60 * max(-14 * 60, min(14 * 60, tz_minutes))
+        out = self.store.report(interval=self.cfg["interval"], utc_offset_s=off)
+        out.update(version=VERSION, node_name=self.cfg.get("node_name", ""), demo=bool(self.cfg.get("demo")))
+        return out
+
     def diagnose(self) -> dict:
         report = self.store.latest() or self.check_once()
         up = self.store.uptime()
@@ -547,6 +554,9 @@ def make_handler(app: App):
                 return self._json(app.update_info(force="check=1" in self.path.partition("?")[2]))
             if path == "/api/network":
                 return self._json(app.network())
+            if path == "/api/report":
+                tz = self.path.partition("?")[2].partition("tz=")[2].split("&")[0]
+                return self._json(app.history_report(int(tz) if tz.lstrip("-").isdigit() and len(tz) < 6 else 0))
             if path == "/api/history":
                 return self._json({"samples": app.store.history()})
             if path == "/healthz":

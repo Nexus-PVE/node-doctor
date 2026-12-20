@@ -767,6 +767,62 @@ class NetworkViewTest(unittest.TestCase):
         self.assertIs(checks.protocol_ready(ok, {}, {"current_protocol_version": 29}), ok)
         self.assertIs(checks.protocol_ready(ok, None, None), ok)
 
+    def test_history_report_days_incidents_and_gaps(self):
+        now = 1_800_000_000.0 - 19200  # 02:40 UTC
+        with tempfile.TemporaryDirectory() as d:
+            st = Store(str(Path(d) / "s.db"))
+            def put(t, level, checks=()):
+                st._db.execute("INSERT INTO samples VALUES (?,?,?,?,?,?,?)",
+                               (t, 0, level, 0, 0, 0, json.dumps({"checks": list(checks)})))
+            bad = [{"id": "sync", "label": "Sync", "status": "fail"}, {"id": "disk", "label": "Disk", "status": "ok"}]
+            for i in range(600, 0, -1):            # last 10 hours, one sample a minute
+                t = now - i * 60
+                if 300 <= i < 360:                 # Node Doctor was off for an hour
+                    continue
+                if 100 < i <= 110:                 # a 10-minute outage that recovered
+                    put(t, "fail", bad)
+                elif 360 <= i <= 365:              # failing right before the gap
+                    put(t, "fail", bad)
+                else:
+                    put(t, "ok" if i > 3 else "fail", bad if i <= 3 else ())   # and failing now
+            r = st.report(now=now, interval=60)
+            self.assertEqual(len(r["days"]), 7)
+            self.assertEqual([b["n"] for b in r["days"][:5]], [0] * 5)
+            self.assertIsNone(r["days"][0]["uptime"])
+            # now is 02:40 UTC: 160 samples today, the other 380 yesterday
+            self.assertEqual(now % 86400, 160 * 60)
+            self.assertEqual([b["n"] for b in r["days"][5:]], [380, 160])
+            self.assertEqual((r["days"][5]["incidents"], r["days"][6]["incidents"]), (1, 2))
+            self.assertEqual(r["days"][6]["down_s"], 600 + 180)
+            # 3 h west of UTC it is 23:40 the evening before: all of it is that one day
+            west = st.report(now=now, interval=60, utc_offset_s=-3 * 3600)
+            self.assertEqual([b["n"] for b in west["days"][5:]], [0, 540])
+            last = r["day"]
+            self.assertEqual((last["n"], last["fail"]), (540, 19))
+            self.assertAlmostEqual(last["uptime"], round(100 * 521 / 540, 2))
+            self.assertEqual(r["incident_count"], 3)
+            newest, mid, old = r["incidents"]
+            self.assertTrue(newest["ongoing"])
+            self.assertEqual(newest["duration_s"], 180)
+            self.assertEqual((mid["ongoing"], mid["cut"], mid["duration_s"]), (False, False, 600))
+            self.assertEqual(mid["checks"], ["Sync"])
+            self.assertTrue(old["cut"])                      # ended by the gap, not by a recovery
+            self.assertEqual(old["duration_s"], 300)
+            # the hour without monitoring is neither healthy nor down
+            self.assertEqual(r["day"]["monitored_s"], 538 * 60)
+            self.assertEqual(r["day"]["down_s"], 180 + 600 + 300)
+            self.assertEqual(r["week"]["incidents"], 3)
+            empty = Store(str(Path(d) / "e.db")).report(now=now)
+            self.assertEqual((empty["incidents"], empty["day"]["uptime"]), ([], None))
+
+    def test_history_report_endpoint_shape(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = dict(server.load_config({"DATA_DIR": d, "NODE_HOST": "node", "NODE_NAME": "n1"}), port_scan=False)
+            app = server.App(cfg, Store(str(Path(d) / "s.db")), lambda u, t: {}, up)
+            out = app.history_report()
+            self.assertEqual((out["version"], out["node_name"], out["demo"]), (server.VERSION, "n1", False))
+            self.assertEqual(set(out) >= {"days", "day", "week", "incidents", "incident_count", "now"}, True)
+
     def test_app_network_endpoint(self):
         calls = []
 
