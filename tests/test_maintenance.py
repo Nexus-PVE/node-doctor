@@ -113,7 +113,7 @@ class MaintenanceEndpointTest(unittest.TestCase):
         with urllib.request.urlopen(self.base + "/api/status", timeout=5) as r:
             s = json.loads(r.read())
         self.assertTrue(s["maintenance"]["on"])
-        self.assertEqual(s["grafana_url"], "http://10.0.0.5:3000")
+        self.assertEqual(s["grafana"], {"url": "http://10.0.0.5:3000", "auto": False})
         self.assertFalse(self.post({"minutes": 0})["on"])
 
     def test_bad_value_and_cross_site(self):
@@ -142,3 +142,41 @@ class GrafanaLinkTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GrafanaFindTest(unittest.TestCase):
+    def _app(self, peer_host, answers, grafana_url=""):
+        self.asked = []
+
+        def probe(host, port, timeout):
+            self.asked.append((host, port))
+            return answers
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", peer_host=peer_host, grafana_url=grafana_url)
+        return server.App(cfg, None, fake_fetch(), probe)
+
+    def test_found_on_node_address(self):
+        app = self._app("192.168.1.99", True)
+        app.grafana_look(now=1000)
+        self.assertEqual(app.grafana()["url"], "http://192.168.1.99:3000")
+        self.assertEqual(self.asked, [("192.168.1.99", 3000)])
+        app.grafana_look(now=1030)  # asks at most once a minute
+        self.assertEqual(len(self.asked), 1)
+
+    def test_not_found(self):
+        app = self._app("192.168.1.99", False)
+        app.grafana_look(now=1000)
+        self.assertEqual(app.grafana(), {"url": "", "auto": True, "port": 3000})
+
+    def test_on_the_node_itself(self):
+        app = self._app("127.0.0.1", True)
+        app.grafana_look(now=1000)
+        g = app.grafana()
+        self.assertTrue(g["same_host"])
+        self.assertEqual(g["url"], "")  # the page uses the host name it was opened with
+        self.assertEqual(self.asked, [("127.0.0.1", 3000)])
+
+    def test_set_link_wins_and_no_probe(self):
+        app = self._app("192.168.1.99", True, grafana_url="https://g.example")
+        app.grafana_look(now=1000)
+        self.assertEqual(app.grafana(), {"url": "https://g.example", "auto": False})
+        self.assertEqual(self.asked, [])

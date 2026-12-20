@@ -76,7 +76,9 @@ function renderStatus(s) {
   $("where").textContent = w[0];
   $("where").title = w[1];
   $("demo").hidden = !s.demo;
-  $("open-grafana").hidden = !s.grafana_url;
+  const gl = grafanaLink(s);
+  $("open-grafana").hidden = !gl;
+  $("open-grafana").title = gl ? `Open Grafana at ${gl} (g)` : "";
   renderMaintenance(s.maintenance);
   const h = s.host || {};
   $("host").textContent = s.node_name ? s.node_name : `host ${h.hostname || (s.mode === "container" ? "pi desktop" : "--")}`;
@@ -727,6 +729,9 @@ async function openSettings(focusId) {
       }
     }
     if ($("f-DISK_WARN").selectedIndex < 0) $("f-DISK_WARN").value = "85";
+    const g = (lastStatus && lastStatus.grafana) || {};
+    const found = g.auto ? grafanaLink(lastStatus) : "";
+    $("grafana-found").textContent = !g.auto ? "" : found ? `Found now: ${found}.` : "Not found on port 3000 of the Node address right now.";
     loadUpdate();
     dlg.showModal();
     $(typeof focusId === "string" ? focusId : "f-NODE_NAME").focus();
@@ -888,7 +893,7 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
   if ($("settings").open || $("terminal").open || $("network").open || $("feedback").open || $("nodes").open) return;
   if (e.key === "f") { e.preventDefault(); openFeedback(); }
-  if (e.key === "g" && lastStatus && lastStatus.grafana_url) { e.preventDefault(); openGrafana(); }
+  if (e.key === "g" && grafanaLink(lastStatus)) { e.preventDefault(); openGrafana(); }
   if (e.key === "n") { e.preventDefault(); openNetwork(); }
   if (e.key === "h") { e.preventDefault(); openHistory(); }
   if (e.key === "t") { e.preventDefault(); openTerminal(); }
@@ -998,10 +1003,20 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault(); openNodes();
 });
 
-// Grafana: a plain link the user set in Settings. Pi Desktop's window can't open a browser,
-// so when window.open is refused the link is copied and shown instead.
+// Grafana: the link set in Settings, else Grafana found on port 3000 of the node address
+// (on the node itself: the host name this page was opened with). Pi Desktop's window can't
+// open a browser, so when window.open is refused the link is copied and shown instead.
+function grafanaLink(s) {
+  const g = (s && s.grafana) || {};
+  if (g.url) return g.url;
+  if (g.same_host && location.hostname) {
+    const h = location.hostname.includes(":") ? `[${location.hostname}]` : location.hostname;
+    return `http://${h}:${g.port || 3000}`;
+  }
+  return "";
+}
 async function openGrafana() {
-  const url = lastStatus && lastStatus.grafana_url;
+  const url = grafanaLink(lastStatus);
   if (!url) return;
   let w = null;
   try { w = window.open(url, "_blank"); if (w) w.opener = null; } catch (e) { w = null; }

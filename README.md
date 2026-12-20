@@ -246,10 +246,11 @@ nano .env                  # set GRAFANA_ADMIN_PASSWORD
 docker compose up -d
 ```
 
-Then open `http://<that machine's IP>:3000` and sign in as `admin`. To open it from Linux Node Doctor
-instead of typing the address, put that address in **Settings › Grafana link**: a **Grafana**
-button (key `g`) then appears at the bottom of the page. In the Pi Desktop window, which can't open
-a browser, the button copies the link so you can paste it into your browser. Prometheus listens on
+Then open `http://<that machine's IP>:3000` and sign in as `admin`. Linux Node Doctor then shows a **Grafana**
+button (key `g`) at the bottom of the page by itself: once a minute it checks whether Grafana
+answers on port 3000 of the Node address, so there is nothing to type. For Grafana somewhere else,
+put its address in **Settings › Grafana link**. In the Pi Desktop window, which can't open a
+browser, the button copies the link so you can paste it into your browser. Prometheus listens on
 127.0.0.1 only and keeps 30 days (`RETENTION`). Set `GRAFANA_BIND=127.0.0.1` to keep Grafana on
 that machine only. Memory: Prometheus about 40 MB, Grafana about 450 MB (capped at 640 MB), so
 check free memory first on a node that is already tight. `docker compose down` stops both;
@@ -354,7 +355,7 @@ most people.
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | empty | Any OpenAI-compatible endpoint |
 | `ALERT_WEBHOOK_URL` | empty | https ntfy topic, Telegram bot sendMessage link with `chat_id`, Discord or Slack webhook for down/recovered alerts |
 | `WEEKLY_SUMMARY` | `off` | `on` sends a 7-day summary to the alert link on Monday from 09:00 |
-| `GRAFANA_URL` | empty | http(s) address of your Grafana; shows a Grafana button at the bottom of the page |
+| `GRAFANA_URL` | empty | http(s) address of your Grafana. Empty: the Grafana button appears when Grafana answers on port 3000 of the Node address |
 | `PUBLIC_HORIZON_URL` | `https://api.mainnet.minepi.com` | Public reference ledger |
 | `CORE_PEERS` | on | Linux helper: peer, consensus and service details read inside the node container (set `off` to disable) |
 

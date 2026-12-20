@@ -77,14 +77,14 @@ def _alert(v: str) -> str:
 
 
 def _web_url(v: str) -> str:
-    """A plain http(s) link to open in the browser, e.g. Grafana at http://192.168.1.99:3000."""
+    """A plain http(s) link to open in the browser, e.g. Grafana at http://<node IP>:3000."""
     v = v.strip()
     if not v:
         return ""
     u = urlparse(v)
     if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or len(v) > 200 \
             or any(c.isspace() or ord(c) < 32 for c in v):
-        raise ValueError("Grafana link: a web address such as http://192.168.1.99:3000")
+        raise ValueError("Grafana link: a web address such as http://<node IP>:3000")
     return v
 
 
