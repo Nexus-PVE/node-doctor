@@ -27,8 +27,9 @@ fields:
     help: >
       If your node runs on a Linux machine with the Node Doctor agent installed
       (see the install guide: github.com/Nexus-PVE/node-doctor/blob/main/docs/INSTALL.md),
-      enter its address, for example http://192.168.1.20:18432.
-      The dashboard then also shows the node's container, disk, memory and clock. Leave empty to skip.
+      you can usually leave this empty: with an Agent token below, Node Doctor uses the Node address
+      on port 18432. Fill it in only if the agent runs on another machine (an IP is enough).
+      The dashboard then also shows the node's container, disk, memory and clock.
     env_comment: Read-only facts from the Node Doctor agent on the Linux node.
   - name: REMOTE_AGENT_TOKEN
     label: Agent token

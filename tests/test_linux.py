@@ -416,10 +416,24 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertFalse(self.app.update_info()["newer"])
 
+    def test_agent_address_shortcuts(self):
+        a = self.st.agent_url
+        self.assertEqual(a("192.168.1.99"), "http://192.168.1.99:18432")
+        self.assertEqual(a("192.168.1.99:9000"), "http://192.168.1.99:9000")
+        self.assertEqual(a("http://node.lan/"), "http://node.lan:18432")
+        self.assertEqual(a("fd00::5"), "http://[fd00::5]:18432")
+        for bad in ("ftp://x", "http://x/path", "x:notaport", "a b"):
+            with self.assertRaises(ValueError, msg=bad):
+                a(bad)
+        cfg = server.load_config({"NODE_HOST": "192.168.1.99", "REMOTE_AGENT_TOKEN": "t" * 32})
+        self.assertEqual(cfg["agent_url"], "http://192.168.1.99:18432")
+        self.assertEqual(server.load_config({"NODE_HOST": "192.168.1.99"})["agent_url"], "")
+        self.assertEqual(server.load_config({"REMOTE_AGENT_TOKEN": "t" * 32})["agent_url"], "")
+
     def test_token_without_agent_address_is_refused(self):
         code, body = self.post({"REMOTE_AGENT_TOKEN": "x" * 32})
         self.assertEqual(code, 400)
-        self.assertIn("agent address", body["error"])
+        self.assertIn("Node address", body["error"])
         code, _ = self.post({"REMOTE_AGENT_TOKEN": "x" * 32, "AGENT_URL": "http://10.0.0.5:18432"})
         self.assertEqual(code, 200)
 

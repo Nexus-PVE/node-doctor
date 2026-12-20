@@ -72,12 +72,21 @@ def resolve_node(node: str, resolve=socket.gethostbyname, gateway=default_gatewa
         return gateway() or node
 
 
+LOCAL_NAMES = ("", "auto", "host.docker.internal", "127.0.0.1", "localhost", "::1")
+
+
 def load_config(env: dict | None = None, resolve: bool | None = None) -> dict:
     e = os.environ if env is None else env
     if resolve is None:
         resolve = env is None
     node = e.get("NODE_HOST", "host.docker.internal").strip()
-    agent_url = e.get("AGENT_URL", "").strip().rstrip("/")
+    try:
+        agent_url = settings.agent_url(e.get("AGENT_URL", ""))
+    except ValueError:
+        agent_url = ""
+    if not agent_url and e.get("REMOTE_AGENT_TOKEN", "").strip() and node not in LOCAL_NAMES:
+        # A token but no agent address: the agent runs on the node, on its fixed port.
+        agent_url = f"http://{'[' + node + ']' if ':' in node else node}:{settings.AGENT_PORT}"
     if agent_url and node in ("", "auto", "host.docker.internal"):
         # One address to type: the node lives where its agent lives.
         node = urlparse(agent_url).hostname or node
@@ -111,7 +120,7 @@ def load_config(env: dict | None = None, resolve: bool | None = None) -> dict:
         "agent_bind": e.get("AGENT_BIND", "").strip(),
         "agent_port": int(e.get("AGENT_PORT", "18432") or 18432),
         # This dashboard reads facts from a remote agent (Pi Desktop side).
-        "agent_url": e.get("AGENT_URL", "").strip().rstrip("/"),
+        "agent_url": agent_url,
         "remote_token": e.get("REMOTE_AGENT_TOKEN", "").strip(),
         # From the Settings dialog (or env).
         "node_name": e.get("NODE_NAME", "").strip(),
@@ -241,8 +250,8 @@ class App:
         fresh = load_config({**os.environ, **values}, resolve=True)
         tok = str(new.get("REMOTE_AGENT_TOKEN") or "") if isinstance(new, dict) else ""
         if tok and tok != "-" and not fresh.get("agent_url"):
-            raise ValueError("Enter the Linux node agent address too, e.g. http://192.168.1.20:18432. "
-                             "The token is only used to talk to that agent.")
+            raise ValueError("Enter the Node address (the Linux node's IP) too. "
+                             "The token is only used to talk to the agent on that machine.")
         settings.save(self.cfg["data_dir"], values)
         # Same base on both sides, so only the user's own change can move the target.
         old = load_config({**os.environ, **before}, resolve=True)

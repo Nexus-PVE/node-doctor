@@ -86,10 +86,10 @@ First do [A](#a-linux-node) **with `--agent`** on the node and keep the token.
 3. **Open the app and connect it.** It first says "Can't reach your node" (it is not connected
    yet). Click **Connect to your Linux node** (or **⚙ Settings** in the app's top bar; not Pi
    Desktop's Config tab) and enter:
-   - **Linux node agent:** `http://NODE-IP:18432` (the installer printed this line for you)
+   - **Node address:** the Linux node's IP, e.g. `192.168.1.20`.
    - **Agent token:** the token from step A1. Keep it private: paste it only here, never into a
      chat, issue or screenshot. Leaked? `sudo node-doctor token --new` on the node, then paste again.
-   - **Node address:** leave it empty; the agent's address is used.
+   - **Linux node agent:** leave it empty. Node Doctor uses the Node address on port 18432.
 
    Save. Changes apply at once and the old "can't reach" history is cleared.
 

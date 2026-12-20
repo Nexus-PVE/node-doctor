@@ -120,8 +120,8 @@
         <span class="only-remote only-container">Leave empty to use the agent's address.</span></p>
 
       <label for="f-AGENT_URL" class="only-remote only-container">Linux node agent</label>
-      <input id="f-AGENT_URL" name="AGENT_URL" class="only-remote only-container" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:18432" aria-describedby="h-AGENT_URL">
-      <p class="help only-remote only-container" id="h-AGENT_URL">Printed by the installer on the node (install.sh --agent). Adds container, disk, memory and clock panels.</p>
+      <input id="f-AGENT_URL" name="AGENT_URL" class="only-remote only-container" autocomplete="off" spellcheck="false" placeholder="empty = Node address, port 18432" aria-describedby="h-AGENT_URL">
+      <p class="help only-remote only-container" id="h-AGENT_URL">Usually leave empty: with a token, Node Doctor talks to the agent at the Node address on port 18432. Fill in only if the agent is elsewhere (an IP is enough).</p>
 
       <label for="f-REMOTE_AGENT_TOKEN" class="only-remote only-container">Agent token</label>
       <input id="f-REMOTE_AGENT_TOKEN" name="REMOTE_AGENT_TOKEN" type="password" class="only-remote only-container" autocomplete="off" aria-describedby="h-REMOTE_AGENT_TOKEN">
