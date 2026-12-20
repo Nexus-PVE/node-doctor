@@ -145,7 +145,7 @@ if [ "$AGENT" = 1 ]; then
     echo "No active ufw or firewalld found: port $APORT is reachable from your LAN (nothing to open)."
   fi
   LANIP=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)
-  [ -n "$LANIP" ] || LANIP=$(hostname -I 2>/dev/null | awk '{print $1}')
+  [ -n "$LANIP" ] || LANIP=$(hostname -I 2>/dev/null | cut -d' ' -f1)
   echo ""
   echo "In the Linux Node Doctor app in Pi Desktop, click 'Connect to your Linux node' (or Settings) and enter:"
   echo "  Node address:     ${LANIP:-<this machine IP>}"
@@ -161,12 +161,12 @@ fi
 # Clash checks: another program on our port, or an older Node Doctor container.
 WANT=$(sed -n 's/^PORT=//p' "$ENV"); WANT=${WANT:-18431}
 if ! systemctl is-active --quiet node-doctor.service 2>/dev/null && command -v ss >/dev/null \
-   && ss -ltnH 2>/dev/null | awk '{print $4}' | grep -q ":$WANT\$"; then
+   && ss -ltnH 2>/dev/null | grep -Eq "[:.]$WANT[[:space:]]"; then
   echo "warning: port $WANT is already in use by another program (see: sudo ss -ltnp | grep $WANT)."
   echo "         Stop it, or set another PORT in $ENV and run: sudo systemctl restart node-doctor"
 fi
 if command -v docker >/dev/null; then
-  OLD=$(docker ps -a --format '{{.Names}} {{.Image}}' 2>/dev/null | awk '$2 ~ /node-doctor/ {print $1}' | tr '\n' ' ')
+  OLD=$(docker ps -a --format '{{.Names}} {{.Image}}' 2>/dev/null | sed -n 's/^\([^ ]*\) .*node-doctor.*/\1/p' | tr '\n' ' ')
   if [ -n "$OLD" ]; then
     echo "note: an older Node Doctor container is on this machine: $OLD"
     echo "      You only need one copy. Remove it with: sudo docker rm -f $OLD"

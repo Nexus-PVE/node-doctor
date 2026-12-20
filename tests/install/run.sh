@@ -41,7 +41,10 @@ done
 
 echo "== $IMAGE: install with --agent"
 # A copy, as a user would have after unpacking a release (the mount is read-only).
-inside "cp -R /src /root/nd && sh /root/nd/linux/install.sh --agent" || fail "installer exited with an error"
+# The installer prints the new agent token; keep it out of the test log.
+inside "cp -R /src /root/nd && sh /root/nd/linux/install.sh --agent >/root/install.log 2>&1" && OK=1 || OK=0
+inside "sed -E 's/^  [A-Za-z0-9_-]{40,}\$/  [token hidden in the test log]/' /root/install.log"
+[ "$OK" = 1 ] || fail "installer exited with an error"
 
 inside "systemctl is-active --quiet node-doctor.service" || fail "dashboard service is not active"
 inside "systemctl is-active --quiet node-doctor-collect.timer" || fail "helper timer is not active"

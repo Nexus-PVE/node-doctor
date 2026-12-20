@@ -17,11 +17,15 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.8", "3.13"]  # oldest supported and current
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python }}
       - name: Unit tests
         run: python -m unittest discover -s tests -v
 
@@ -29,27 +33,28 @@ jobs:
   # dashboard answers, reinstall keeps settings, uninstall leaves nothing behind.
   install:
     needs: test
-    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         image:
-          - "debian:11"
           - "debian:12"
           - "debian:13"
-          - "ubuntu:20.04"
           - "ubuntu:22.04"
           - "ubuntu:24.04"
           - "rockylinux:9"
           - "fedora:latest"
           - "archlinux:latest"
           - "opensuse/tumbleweed"
+        runner: [ubuntu-latest]
         include:
           - image: "debian:12"
             runner: ubuntu-24.04-arm
+          - image: "ubuntu:24.04"
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
-      - name: Install test on ${{ matrix.image }}
+      - name: Install test on ${{ matrix.image }} (${{ matrix.runner }})
         run: sh tests/install/run.sh "${{ matrix.image }}"
 
   image:

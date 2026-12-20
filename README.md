@@ -164,8 +164,8 @@ Arch, openSUSE. Docker from the distro, Docker's own repo or the Ubuntu snap. Fi
 Unraid and Alpine; use the Docker image there.
 
 Every change is install-tested automatically (install, dashboard answers, reinstall, uninstall) on
-Debian 11, 12 and 13, Ubuntu 20.04, 22.04 and 24.04, Rocky Linux 9, Fedora, Arch and openSUSE
-Tumbleweed, plus Debian 12 on arm64. Other systems in the list above should work but are not in
+Debian 12 and 13, Ubuntu 22.04 and 24.04, Rocky Linux 9, Fedora, Arch and openSUSE Tumbleweed,
+plus Debian 12 and Ubuntu 24.04 on arm64. The unit tests also run on Python 3.8. Other systems in the list above should work but are not in
 that test; if yours fails, please tell us with the install problem form.
 
 ## What it checks
