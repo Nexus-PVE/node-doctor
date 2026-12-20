@@ -22,17 +22,20 @@ class Store:
         cols = [r[1] for r in self._db.execute("PRAGMA table_info(samples)")]
         if "stall" not in cols:  # added in 0.6.0: the whole network had stopped closing ledgers
             self._db.execute("ALTER TABLE samples ADD COLUMN stall INTEGER DEFAULT 0")
+        if "maint" not in cols:  # added in 0.7.2: taken during maintenance mode
+            self._db.execute("ALTER TABLE samples ADD COLUMN maint INTEGER DEFAULT 0")
         self._db.execute("CREATE TABLE IF NOT EXISTS disks (t REAL, path TEXT, free REAL, total REAL)")
         self._db.commit()
 
     def add(self, report: dict) -> None:
         stall = 1 if (report.get("info") or {}).get("network_stall_s") else 0
+        maint = 1 if report.get("maintenance") else 0
         with self._lock:
             self._db.execute(
-                "INSERT OR REPLACE INTO samples (t, score, level, local_ledger, public_ledger, lag, report, stall)"
-                " VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO samples (t, score, level, local_ledger, public_ledger, lag, report, stall, maint)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
                 (report["checked_at"], report["score"], report["level"], report["local_ledger"],
-                 report["public_ledger"], report["lag"], json.dumps(report), stall),
+                 report["public_ledger"], report["lag"], json.dumps(report), stall, maint),
             )
             self._db.execute("DELETE FROM samples WHERE t < ?", (time.time() - KEEP_SECONDS,))
             self._db.commit()
@@ -89,15 +92,15 @@ class Store:
     def history(self, since_seconds: float = 24 * 3600) -> list[dict]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT t, score, level, local_ledger, public_ledger, lag FROM samples"
+                "SELECT t, score, level, local_ledger, public_ledger, lag, maint FROM samples"
                 " WHERE t >= ? ORDER BY t", (time.time() - since_seconds,)
             ).fetchall()
-        keys = ("t", "score", "level", "local_ledger", "public_ledger", "lag")
+        keys = ("t", "score", "level", "local_ledger", "public_ledger", "lag", "maint")
         return [dict(zip(keys, r)) for r in rows]
 
     def uptime(self, since_seconds: float = 24 * 3600) -> float | None:
         """Share of samples in the window where the node was not failing."""
-        h = self.history(since_seconds)
+        h = [s for s in self.history(since_seconds) if not s.get("maint")]
         if not h:
             return None
         return sum(1 for s in h if s["level"] != "fail") / len(h)
@@ -115,7 +118,7 @@ class Store:
         gap = max(3 * interval, 900)
         today = (now + utc_offset_s) // 86400 * 86400 - utc_offset_s
         with self._lock:
-            rows = self._db.execute("SELECT t, level, stall FROM samples WHERE t >= ? AND t <= ? ORDER BY t", (t0, now)).fetchall()
+            rows = self._db.execute("SELECT t, level, stall, maint FROM samples WHERE t >= ? AND t <= ? ORDER BY t", (t0, now)).fetchall()
 
         def counter(start: float) -> dict:
             return {"start": start, "n": 0, "ok": 0, "warn": 0, "fail": 0, "monitored_s": 0}
@@ -126,7 +129,17 @@ class Store:
         cur = None
         scur = None
         prev = None
-        for t, lvl, stall in rows:
+        maint_s = 0.0
+        last_maint = None
+        for t, lvl, stall, maint in rows:
+            if maint:
+                # Planned work: neither healthy nor down. Skipping the sample leaves a gap, so a
+                # long maintenance window ends an open incident like "not monitored" time does.
+                if last_maint is not None and t - last_maint <= gap:
+                    maint_s += t - last_maint
+                last_maint = t
+                continue
+            last_maint = None
             i = int((t - buckets[0]["start"]) // 86400)
             hit = [week] + ([day] if t >= day["start"] else []) + ([buckets[i]] if 0 <= i < days else [])
             gapped = prev is not None and t - prev > gap
@@ -195,5 +208,5 @@ class Store:
             b["incidents"] = len(over)
             b["stalls"] = sum(1 for i in incidents if i["cause"] == "network" and stop(i) >= b["start"] and i["start"] < hi)
             b["down_s"] = round(sum(e - st for e, st in over))
-        return {"now": now, "days": buckets, "day": day, "week": week,
+        return {"now": now, "days": buckets, "day": day, "week": week, "maintenance_s": round(maint_s),
                 "incidents": recent, "incident_count": len(incidents)}

@@ -76,6 +76,8 @@ function renderStatus(s) {
   $("where").textContent = w[0];
   $("where").title = w[1];
   $("demo").hidden = !s.demo;
+  $("open-grafana").hidden = !s.grafana_url;
+  renderMaintenance(s.maintenance);
   const h = s.host || {};
   $("host").textContent = s.node_name ? s.node_name : `host ${h.hostname || (s.mode === "container" ? "pi desktop" : "--")}`;
   $("node").textContent = `node ${r.node || "--"}`;
@@ -886,6 +888,7 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
   if ($("settings").open || $("terminal").open || $("network").open || $("feedback").open || $("nodes").open) return;
   if (e.key === "f") { e.preventDefault(); openFeedback(); }
+  if (e.key === "g" && lastStatus && lastStatus.grafana_url) { e.preventDefault(); openGrafana(); }
   if (e.key === "n") { e.preventDefault(); openNetwork(); }
   if (e.key === "h") { e.preventDefault(); openHistory(); }
   if (e.key === "t") { e.preventDefault(); openTerminal(); }
@@ -994,3 +997,47 @@ document.addEventListener("keydown", (e) => {
   if (["INPUT", "SELECT", "TEXTAREA"].includes((e.target.tagName || ""))) return;
   e.preventDefault(); openNodes();
 });
+
+// Grafana: a plain link the user set in Settings. Pi Desktop's window can't open a browser,
+// so when window.open is refused the link is copied and shown instead.
+async function openGrafana() {
+  const url = lastStatus && lastStatus.grafana_url;
+  if (!url) return;
+  let w = null;
+  try { w = window.open(url, "_blank"); if (w) w.opener = null; } catch (e) { w = null; }
+  const note = $("grafana-note");
+  if (w) { note.textContent = ""; return; }
+  let copied = false;
+  try { await navigator.clipboard.writeText(url); copied = true; } catch (e) { copied = false; }
+  note.textContent = copied ? `This window can't open your browser. Link copied: paste it in Safari. (${url})` : `Open in your browser: ${url}`;
+  setTimeout(() => { note.textContent = ""; }, 12000);
+}
+$("open-grafana").addEventListener("click", openGrafana);
+
+// Maintenance mode
+function renderMaintenance(m) {
+  if (!m) return;
+  const on = !!m.on;
+  $("maint-line").textContent = on ? (m.until ? `On until ${hhmm(m.until)}. Alerts are paused.` : "On until you end it. Alerts are paused.") : "Off.";
+  $("maint-start").hidden = on;
+  $("maint-len").hidden = on;
+  $("maint-end").hidden = !on;
+  const badge = $("maint-badge");
+  if (badge) {
+    badge.hidden = !on;
+    badge.textContent = on ? (m.until ? `maintenance until ${hhmm(m.until)}` : "maintenance") : "";
+  }
+}
+async function setMaintenance(minutes) {
+  $("maint-status").textContent = "";
+  try {
+    const r = await fetch("api/maintenance", { method: "POST", headers: { "Content-Type": "application/json", "X-Node-Doctor": "settings" }, body: JSON.stringify({ minutes }) });
+    const d = await r.json();
+    if (!r.ok) { $("maint-status").textContent = d.error || "Could not change it."; return; }
+    if (lastStatus) lastStatus.maintenance = d;
+    renderMaintenance(d);
+  } catch (e) { $("maint-status").textContent = "Could not reach Node Doctor."; }
+}
+$("maint-start").addEventListener("click", () => setMaintenance(parseInt($("maint-len").value, 10)));
+$("maint-end").addEventListener("click", () => setMaintenance(0));
+$("maint-badge").addEventListener("click", () => openSettings());
