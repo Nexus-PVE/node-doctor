@@ -35,7 +35,7 @@ if it is missing.
    repository and runs `linux/install.sh`.
 
    With `--agent`, the installer prints an **agent token once**. Copy it into your password
-   manager; Pi Desktop needs it. Lost it? `sudo node-doctor token`.
+   manager; Pi Desktop needs it. Lost it? `sudo node-doctor token`. Leaked it? `sudo node-doctor token --new`.
 
 2. **Check it runs:**
 

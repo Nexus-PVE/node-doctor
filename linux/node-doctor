@@ -4,7 +4,7 @@
 #   sudo node-doctor update FILE.tar.gz   reinstall from a downloaded release file instead
 #   sudo node-doctor uninstall [--purge]   remove it (--purge also deletes /etc/node-doctor)
 #   node-doctor status                 is it running, which version, where to open it
-#   sudo node-doctor token             print the agent token (agent mode only)
+#   sudo node-doctor token [--new]     print the agent token, or replace it with a new one
 set -eu
 ENV=/etc/node-doctor/node-doctor.env
 need_root() { [ "$(id -u)" = 0 ] || { echo "error: run with sudo: sudo node-doctor $1" >&2; exit 1; }; }
@@ -40,7 +40,14 @@ case "${1:-help}" in
     ;;
   token)
     need_root token
-    sed -n 's/^AGENT_TOKEN=//p' "$ENV" | grep . || { echo "agent mode is off (install with --agent)" >&2; exit 1; }
+    grep -q '^AGENT_TOKEN=..*' "$ENV" 2>/dev/null || { echo "agent mode is off (install with --agent)" >&2; exit 1; }
+    if [ "${2:-}" = "--new" ]; then
+      NEW=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+      sed -i "s|^AGENT_TOKEN=.*|AGENT_TOKEN=$NEW|" "$ENV"
+      systemctl restart node-doctor.service
+      echo "New agent token (the old one no longer works). Paste it into Settings on the other computer:"
+    fi
+    sed -n 's/^AGENT_TOKEN=//p' "$ENV"
     ;;
   *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
