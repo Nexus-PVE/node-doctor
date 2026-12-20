@@ -197,7 +197,7 @@ kbd {
 
 /* meters */
 .meters { display: grid; gap: 5px; align-content: start; overflow: auto; }
-.sysos { color: var(--text); font-size: 1.15rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0 0 4px; }
+.sysos { color: var(--text); font-size: 1rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0 0 4px; }
 .kv dd.strong { font-weight: 700; }
 .kv dd.behind-n { color: var(--orange); }
 .meter { display: grid; grid-template-columns: 6ch minmax(0, 1fr) 15ch; gap: 8px; align-items: center; }
