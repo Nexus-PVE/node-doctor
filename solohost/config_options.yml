@@ -1,7 +1,7 @@
-title: Node Doctor
+title: Linux Node Doctor
 eyebrow: SoloHost App
 description: >
-  Checks your Pi Node every minute and explains any problem in plain words.
+  Checks a Pi Node running on Linux every minute and explains any problem in plain words.
   Read-only. It never asks for your seed phrase, passphrase or wallet keys.
 footer_hint: Your settings stay on this computer.
 output_file: .env
@@ -14,10 +14,25 @@ fields:
     required: true
     default: host.docker.internal
     help: >
-      Leave as host.docker.internal if the node runs on this computer (Windows, macOS or Linux).
-      If it runs on another computer, enter that computer's local IP address, for example 192.168.1.20,
-      and allow TCP ports 31401 to 31403 in that computer's firewall.
+      Leave as host.docker.internal if the node runs on this computer, or if you fill in
+      "Linux node agent" below (its address is then used). Otherwise enter the node computer's
+      local IP address, for example 192.168.1.20.
     env_comment: Where the Pi Node's ports (31401, 31402, 31403) can be reached.
+  - name: AGENT_URL
+    label: Linux node agent (optional)
+    type: text
+    default: ""
+    help: >
+      If your node runs on a Linux machine with the Node Doctor agent installed
+      (see the install guide: github.com/Nexus-PVE/node-doctor/blob/main/docs/INSTALL.md),
+      enter its address, for example http://192.168.1.20:18432.
+      The dashboard then also shows the node's container, disk, memory and clock. Leave empty to skip.
+    env_comment: Read-only facts from the Node Doctor agent on the Linux node.
+  - name: REMOTE_AGENT_TOKEN
+    label: Agent token
+    type: password
+    preserve_if_blank: true
+    help: The token the agent installer printed. It only allows reading health facts.
   - name: CHECK_INTERVAL
     label: How often to check
     type: select

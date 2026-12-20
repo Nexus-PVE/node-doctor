@@ -33,6 +33,30 @@ RULES = {
     "history": {
         "warn": ["Optional: the history archive is off or unreachable; this does not affect rewards."],
     },
+    "container": {
+        "fail": ["On the node, run: sudo docker ps -a  (is the Pi Node container listed and Up?)",
+                 "Start it again: sudo docker start <container name>",
+                 "Read why it stopped: sudo docker logs --tail 50 <container name>",
+                 "If it was killed for memory, give the machine more RAM or swap."],
+        "warn": ["The container restarted several times. Read sudo docker logs --tail 100 <container name> for the cause.",
+                 "Check disk space and memory; both are common causes of restarts."],
+    },
+    "disk": {
+        "warn": ["Disk is filling up. See what uses space: sudo du -xh --max-depth=1 / | sort -h | tail",
+                 "Remove unused Docker images: sudo docker image prune  (keeps images in use)"],
+        "fail": ["Disk is almost full; the node can stop or corrupt its database. Free space now.",
+                 "Remove unused Docker images: sudo docker image prune  (keeps images in use)",
+                 "Consider a larger disk for the node's data folder."],
+    },
+    "peers": {
+        "warn": ["Forward TCP ports 31400 to 31409 on your router to the node machine.",
+                 "Allow them in the node's firewall: sudo ufw allow 31400:31409/tcp",
+                 "If your router has a 'full-cone NAT' or similar setting, check it is not rewriting traffic."],
+    },
+    "clock": {
+        "warn": ["Turn on automatic time: sudo timedatectl set-ntp true",
+                 "Check it worked: timedatectl  (look for 'System clock synchronized: yes')"],
+    },
 }
 
 OPTIONAL = {"horizon", "history"}

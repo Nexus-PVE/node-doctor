@@ -1,0 +1,136 @@
+# Install Linux Node Doctor
+
+Linux Node Doctor watches a Pi Node that runs on Linux and tells you, in plain words, whether it is
+healthy. It only reads. It never asks for your seed phrase, passphrase or wallet keys.
+
+## 1. Pick your setup
+
+| Your situation | Follow |
+| --- | --- |
+| The node runs on a Linux machine and you check it there (or over SSH) | [A. Linux node](#a-linux-node) |
+| The node runs on a Linux machine and you want to watch it from Pi Desktop on your Windows or Mac PC | [A](#a-linux-node) with the agent, then [B. Pi Desktop](#b-pi-desktop-watching-a-linux-node) |
+| The node runs in Pi Desktop on Windows or Mac | You probably don't need this app: Pi Desktop's Troubleshooting page covers that node. [C](#c-pi-desktop-only) gives network checks only. |
+
+You only need **one copy** per node. If you tried an older Node Doctor (0.1.x), remove it first:
+uninstall it in Pi Desktop, and on the node run `sudo node-doctor uninstall --purge` if that
+command exists.
+
+## A. Linux node
+
+**You need:** a Linux machine with systemd (Ubuntu, Debian, Raspberry Pi OS, Fedora, Rocky/Alma,
+Arch, openSUSE...), the Pi Node running there in Docker, and `sudo`. Python is installed for you
+if it is missing.
+
+1. **Install.** On the node, run one of these:
+
+   ```sh
+   # check the node on the node itself
+   curl -fsSL https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/get.sh | sudo sh
+
+   # ...or also let Pi Desktop on your PC watch it (replace with your PC's LAN IP)
+   curl -fsSL https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/get.sh | sudo sh -s -- --agent --allow-from 192.168.1.30
+   ```
+
+   Want to read it first? `curl -fsSL .../get.sh -o get.sh && less get.sh`. It downloads this
+   repository and runs `linux/install.sh`.
+
+   With `--agent`, the installer prints an **agent token once**. Copy it into your password
+   manager; Pi Desktop needs it. Lost it? `sudo node-doctor token`.
+
+2. **Check it runs:**
+
+   ```sh
+   node-doctor status
+   ```
+
+   You should see `dashboard: active`, `helper timer: active` and the address to open.
+
+3. **Open the dashboard.** It listens on the node only (it has no login).
+   - On the node's own desktop: open http://127.0.0.1:18431
+   - From your PC (Windows PowerShell, macOS or Linux terminal), keep this running:
+
+     ```sh
+     ssh -L 18441:127.0.0.1:18431 you@NODE-IP
+     ```
+
+     then open http://localhost:18441. (18441, not 18431, so it never clashes with a Pi Desktop
+     copy on your PC.)
+
+   The top bar should say **on this node** next to the version.
+
+4. **Tell it about your node** (optional): press **Settings** or `s`. Give it a name; if your
+   internet provider does not allow incoming connections (CGNAT, no port forwarding), set
+   "Incoming connections" to "Not expected" so it stops warning about that.
+
+5. **Keep the node's IP fixed** (recommended if you use the agent): in your router, add a DHCP
+   reservation for the node's IP. The installer prints the IP it found.
+
+## B. Pi Desktop watching a Linux node
+
+First do [A](#a-linux-node) **with `--agent`** on the node and keep the token.
+
+1. **Allow your PC through the node's firewall** (skip if you used `--allow-from` and the node
+   uses ufw or firewalld). Only port 18432, only from your PC:
+
+   ```sh
+   sudo ufw allow from 192.168.1.30 to any port 18432 proto tcp
+   ```
+
+   Your PC's IP: Windows `ipconfig` (IPv4 Address), macOS `ipconfig getifaddr en0`.
+
+2. **Install the app in Pi Desktop.** Open Pi Desktop, find **Linux Node Doctor** in SoloHost and
+   install it. Pi Desktop needs Docker. On macOS, if it says "Docker isn't running" while Docker
+   works in Terminal: Docker Desktop > Settings > Advanced, choose "System" for the CLI tools and
+   allow the default Docker socket, then restart Pi Desktop.
+
+3. **Fill in its Config:**
+   - **Linux node agent:** `http://NODE-IP:18432` (for example `http://192.168.1.20:18432`)
+   - **Agent token:** the token from step A1
+   - **Node address:** leave it as it is; the agent's address is used.
+
+   Save, then reinstall the app so the settings apply (Pi Desktop asks for this).
+
+4. **Open the app.** The top bar should say **via agent**. If it says "can't reach the agent",
+   check the IP (did it change?), the firewall rule from step 1 and the token.
+
+## C. Pi Desktop only
+
+Install **Linux Node Doctor** in Pi Desktop (SoloHost) and leave **Node address** as
+`host.docker.internal`. It runs in a sealed container, so it can check sync, ports, Horizon and the
+history archive, but not the computer's disk, memory or the node's container. The top bar says
+**Pi Desktop app**.
+
+## Update
+
+On the node:
+
+```sh
+sudo node-doctor update
+```
+
+Settings, history and the agent token are kept. In Pi Desktop, reinstall the app to get a new
+version once it is published.
+
+## Uninstall
+
+```sh
+sudo node-doctor uninstall           # keeps /etc/node-doctor (your settings)
+sudo node-doctor uninstall --purge   # removes everything
+```
+
+In Pi Desktop, uninstall the app from its page.
+
+## Something wrong?
+
+| You see | Do this |
+| --- | --- |
+| `curl: (22) ... 404` while installing | The download address is wrong or the project is not public yet. Copy the command again from this page. |
+| `this installer needs systemd` | Use the Docker image instead (Unraid, Alpine and similar; see the README). |
+| "Can't reach your node at X" | The node is stopped or the Node address is wrong (Settings). |
+| "No Pi Node container found" | Set the container name in Settings (for example `mainnet`). |
+| "Helper data is N min old" | `systemctl status node-doctor-collect.timer` and `journalctl -u node-doctor-collect` |
+| Port 18431 already in use | The installer names it. Stop that program, or set another `PORT` in `/etc/node-doctor/node-doctor.env` and `sudo systemctl restart node-doctor`. |
+| You see an old-looking page | You are looking at another copy (check the top bar label and version). |
+
+Still stuck? Open an issue on GitHub with the output of `node-doctor status` (it contains no
+secrets; never post your agent token).

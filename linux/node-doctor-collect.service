@@ -1,0 +1,27 @@
+[Unit]
+Description=Node Doctor read-only system helper (container, disk, clock, firewall facts)
+Documentation=https://github.com/Nexus-PVE/node-doctor
+After=docker.service
+
+[Service]
+Type=oneshot
+# Root is needed for the Docker socket and ufw. The helper only runs read-only
+# commands (docker ps/inspect/stats/logs, timedatectl show, ufw status) and writes
+# one JSON file. Log lines are counted, never kept.
+EnvironmentFile=-/etc/node-doctor/node-doctor.env
+WorkingDirectory=/opt/node-doctor
+# /snap/bin: Docker installed as a snap on Ubuntu
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
+Environment=DOCKER_CONFIG=/tmp/docker-config
+ExecStart=/usr/bin/python3 -m nodedoctor.collect --out /var/lib/node-doctor/facts/facts.json
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/node-doctor/facts
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+ProtectKernelModules=yes
+TimeoutStartSec=50
+Nice=10

@@ -5,6 +5,7 @@ Standard library only, so the image stays small and has no third-party code.
 
 from __future__ import annotations
 
+import hmac
 import json
 import mimetypes
 import os
@@ -14,12 +15,13 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlparse
 
-from . import alerts, checks, doctor
+from . import alerts, checks, doctor, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.1.2"
+VERSION = "0.2.0"
 
 
 def default_gateway(route_file: str = "/proc/net/route") -> str:
@@ -48,10 +50,17 @@ def resolve_node(node: str, resolve=socket.gethostbyname, gateway=default_gatewa
         return gateway() or node
 
 
-def load_config(env: dict | None = None) -> dict:
+def load_config(env: dict | None = None, resolve: bool | None = None) -> dict:
     e = os.environ if env is None else env
+    if resolve is None:
+        resolve = env is None
     node = e.get("NODE_HOST", "host.docker.internal").strip()
-    if env is None:
+    agent_url = e.get("AGENT_URL", "").strip().rstrip("/")
+    if agent_url and node in ("", "auto", "host.docker.internal"):
+        # One address to type: the node lives where its agent lives.
+        node = urlparse(agent_url).hostname or node
+    node_typed = node
+    if resolve:
         node = resolve_node(node)
     cfg = {
         "horizon_url": e.get("NODE_HORIZON_URL") or (f"http://{node}:31401" if node else ""),
@@ -70,20 +79,153 @@ def load_config(env: dict | None = None) -> dict:
         "alert_url": e.get("ALERT_WEBHOOK_URL", "").strip(),
         "data_dir": e.get("DATA_DIR", "/data"),
         "port": int(e.get("PORT", "8080") or 8080),
+        "bind": e.get("BIND", "0.0.0.0").strip() or "0.0.0.0",
+        "host_stats": e.get("HOST_STATS", "off") == "on",
+        "facts_file": e.get("FACTS_FILE", "").strip(),
+        "port_scan": e.get("PORT_SCAN", "on") != "off",
+        "demo": e.get("DEMO", "off") == "on",
+        # This machine serves its facts to a remote dashboard (Linux node side).
+        "agent_token": e.get("AGENT_TOKEN", "").strip(),
+        "agent_bind": e.get("AGENT_BIND", "").strip(),
+        "agent_port": int(e.get("AGENT_PORT", "18432") or 18432),
+        # This dashboard reads facts from a remote agent (Pi Desktop side).
+        "agent_url": e.get("AGENT_URL", "").strip().rstrip("/"),
+        "remote_token": e.get("REMOTE_AGENT_TOKEN", "").strip(),
+        # From the Settings dialog (or env).
+        "node_name": e.get("NODE_NAME", "").strip(),
+        "node_host": node_typed,
+        "container_name": e.get("CONTAINER_NAME", "").strip(),
+        "expect_inbound": e.get("EXPECT_INBOUND", "on") != "off",
+        "disk_warn": float(e.get("DISK_WARN", "85") or 85),
     }
     if cfg["ai_mode"] == "rules":
         cfg["ai_base_url"] = cfg["ai_model"] = ""
     return cfg
 
 
+def fetch_agent(url: str, token: str, timeout: float):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}",
+                                               "User-Agent": f"NodeDoctor/{VERSION}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 (operator-configured URL)
+        return json.loads(r.read(500_000).decode("utf-8"))
+
+
+def make_agent_handler(app: "App"):
+    """Second listener on the Linux node: serves only GET /api/agent/facts, token required."""
+    token = app.cfg["agent_token"].encode()
+
+    class AgentHandler(BaseHTTPRequestHandler):
+        server_version = "NodeDoctorAgent"
+
+        def log_message(self, fmt, *args):
+            pass
+
+        def _send(self, code: int, obj) -> None:
+            body = json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):  # noqa: N802
+            if self.path.split("?", 1)[0] != "/api/agent/facts":
+                return self._send(404, {"error": "not found"})
+            auth = self.headers.get("Authorization", "")
+            got = (auth[7:] if auth.startswith("Bearer ") else "").strip().encode()
+            if not token or not hmac.compare_digest(got, token):
+                return self._send(401, {"error": "token required"})
+            return self._send(200, app.agent_payload())
+
+    return AgentHandler
+
+
+def public_facts(facts: dict | None) -> dict | None:
+    """The helper's facts minus host paths of the node's data folders."""
+    if facts is None:
+        return None
+    out = dict(facts)
+    c = dict(out.get("container") or {})
+    c.pop("data_mounts", None)
+    out["container"] = c
+    return out
+
+
 class App:
-    def __init__(self, cfg: dict, store: Store, fetch=checks.fetch_json, probe=checks.tcp_open):
+    def __init__(self, cfg: dict, store: Store, fetch=checks.fetch_json, probe=checks.tcp_open,
+                 agent_fetch=None):
         self.cfg, self.store, self.fetch, self.probe = cfg, store, fetch, probe
+        self.agent_fetch = agent_fetch or fetch_agent
+        self._remote_cache: tuple[float, dict] | None = None
         self._stop = threading.Event()
         self.alerter = alerts.Alerter(cfg.get("alert_url", ""))
 
+    def _remote(self) -> dict | None:
+        """Facts and host stats from a remote agent, cached for one check interval."""
+        now = time.time()
+        if self._remote_cache and now - self._remote_cache[0] < 20:
+            return self._remote_cache[1]
+        try:
+            data = self.agent_fetch(self.cfg["agent_url"] + "/api/agent/facts",
+                                    self.cfg.get("remote_token", ""), self.cfg.get("timeout", 4))
+            if not isinstance(data, dict):
+                raise ValueError("bad reply")
+        except (OSError, ValueError) as e:
+            host = urlparse(self.cfg["agent_url"]).hostname
+            code = getattr(e, "code", None)
+            if code == 401:
+                msg = "The agent refused the token. Copy AGENT_TOKEN from /etc/node-doctor/node-doctor.env again."
+            else:
+                msg = (f"Can't reach the Linux node agent at {host} ({type(e).__name__}). If the node's "
+                       "IP address changed, update it in Config; a DHCP reservation in your router keeps it fixed.")
+            data = {"error": msg}
+        self._remote_cache = (now, data)
+        return data
+
+    def facts(self) -> dict | None:
+        if self.cfg.get("agent_url"):
+            r = self._remote() or {}
+            f = r.get("facts")
+            if isinstance(f, dict):
+                return f
+            return {"collected_at": time.time(), "agent_error": r.get("error", "Agent sent no facts."),
+                    "container": {"error": r.get("error", "Agent sent no facts.")}}
+        return system.load_facts(self.cfg.get("facts_file", ""))
+
+    def host(self) -> dict | None:
+        if self.cfg.get("agent_url"):
+            h = (self._remote() or {}).get("host")
+            return h if isinstance(h, dict) else None
+        return system.host_stats() if self.cfg.get("host_stats") else None
+
+    LIVE_KEYS = ("horizon_url", "history_url", "peer_host", "interval", "alert_url", "agent_url",
+                 "remote_token", "node_name", "node_host", "container_name", "expect_inbound", "disk_warn")
+
+    def settings_view(self) -> dict:
+        return settings.public_view(settings.load(self.cfg["data_dir"]), self.cfg)
+
+    def save_settings(self, new: dict) -> dict:
+        if self.cfg.get("demo"):
+            raise PermissionError("Settings can't be saved in demo mode.")
+        values = settings.validate(new, settings.load(self.cfg["data_dir"]))
+        fresh = load_config({**os.environ, **values}, resolve=True)
+        settings.save(self.cfg["data_dir"], values)
+        for k in self.LIVE_KEYS:
+            self.cfg[k] = fresh[k]
+        self.alerter = alerts.Alerter(self.cfg.get("alert_url", ""))
+        self._remote_cache = None
+        return self.settings_view()
+
+    def agent_payload(self) -> dict:
+        return {"version": VERSION, "host": system.host_stats(),
+                "facts": public_facts(system.load_facts(self.cfg.get("facts_file", "")))}
+
     def check_once(self) -> dict:
-        report = checks.run_checks(self.cfg, self.fetch, self.probe).to_dict()
+        extra = system.system_checks(self.facts(), disk_warn=self.cfg.get("disk_warn", 85.0),
+                                     expect_inbound=self.cfg.get("expect_inbound", True))
+        report = checks.run_checks(self.cfg, self.fetch, self.probe, extra=extra).to_dict()
         self.store.add(report)
         self.alerter.observe(report)
         return report
@@ -101,11 +243,17 @@ class App:
         up = self.store.uptime()
         hist = self.store.history()
         span = (hist[-1]["t"] - hist[0]["t"]) if len(hist) > 1 else 0
-        return {"version": VERSION, "report": latest,
+        return {"version": VERSION, "report": latest, "now": time.time(),
                 "uptime_24h": None if up is None else round(up * 100, 1),
                 "monitored_seconds": round(span),
                 "interval": self.cfg["interval"],
-                "ai": "ai" if self.cfg["ai_base_url"] else "rules"}
+                "ai": "ai" if self.cfg["ai_base_url"] else "rules",
+                "node_name": self.cfg.get("node_name", ""),
+                "mode": ("remote" if self.cfg.get("agent_url") else
+                         "native" if self.cfg.get("host_stats") or self.cfg.get("facts_file") else "container"),
+                "demo": bool(self.cfg.get("demo")),
+                "host": self.host(),
+                "facts": public_facts(self.facts())}
 
     def diagnose(self) -> dict:
         report = self.store.latest() or self.check_once()
@@ -139,6 +287,8 @@ def make_handler(app: App):
             path = self.path.split("?", 1)[0]
             if path == "/api/status":
                 return self._json(app.status())
+            if path == "/api/settings":
+                return self._json(app.settings_view())
             if path == "/api/history":
                 return self._json({"samples": app.store.history()})
             if path == "/healthz":
@@ -150,12 +300,38 @@ def make_handler(app: App):
             ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
             self._send(200, target.read_bytes(), ctype)
 
+        def _same_origin(self) -> bool:
+            """Block other web pages from changing settings: they can't set a custom header
+            on a cross-site request without a CORS preflight, which this server never allows."""
+            if self.headers.get("X-Node-Doctor") != "settings":
+                return False
+            if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                return False
+            origin = self.headers.get("Origin")
+            return origin is None or urlparse(origin).netloc == self.headers.get("Host", "")
+
+        def _save_settings(self):
+            if not self._same_origin():
+                return self._json({"error": "Forbidden"}, 403)
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > 8192:
+                    raise ValueError("Too large")
+                body = json.loads(self.rfile.read(n) or b"{}")
+                return self._json(app.save_settings(body))
+            except PermissionError as e:
+                return self._json({"error": str(e)}, 403)
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+
         def do_POST(self):  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path == "/api/check":
                 return self._json(app.check_once())
             if path == "/api/diagnose":
                 return self._json(app.diagnose())
+            if path == "/api/settings":
+                return self._save_settings()
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
     return Handler
@@ -164,10 +340,25 @@ def make_handler(app: App):
 def main() -> None:
     cfg = load_config()
     Path(cfg["data_dir"]).mkdir(parents=True, exist_ok=True)
-    app = App(cfg, Store(str(Path(cfg["data_dir"]) / "history.db")))
+    saved = settings.load(cfg["data_dir"])
+    if saved and not cfg["demo"]:
+        cfg = load_config({**os.environ, **saved}, resolve=True)
+    store = Store(str(Path(cfg["data_dir"]) / "history.db"))
+    if cfg["demo"]:
+        from . import demo
+        app = demo.make_app(cfg, store)
+    else:
+        app = App(cfg, store)
     threading.Thread(target=app.loop, daemon=True).start()
-    srv = ThreadingHTTPServer(("0.0.0.0", cfg["port"]), make_handler(app))
-    print(f"Node Doctor {VERSION} on :{cfg['port']}, checking every {cfg['interval']}s", flush=True)
+    if cfg["agent_token"] and cfg["agent_bind"]:
+        if len(cfg["agent_token"]) < 24:
+            raise SystemExit("AGENT_TOKEN must be at least 24 characters")
+        asrv = ThreadingHTTPServer((cfg["agent_bind"], cfg["agent_port"]), make_agent_handler(app))
+        threading.Thread(target=asrv.serve_forever, daemon=True).start()
+        print(f"Agent endpoint on {cfg['agent_bind']}:{cfg['agent_port']} (token required)", flush=True)
+    srv = ThreadingHTTPServer((cfg["bind"], cfg["port"]), make_handler(app))
+    print(f"Linux Node Doctor {VERSION} on {cfg['bind']}:{cfg['port']}, checking every {cfg['interval']}s"
+          f"{' (DEMO DATA)' if cfg['demo'] else ''}", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

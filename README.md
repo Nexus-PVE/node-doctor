@@ -1,55 +1,180 @@
-# Node Doctor
+# Linux Node Doctor
 
-A Pi Node health app for [SoloHost](https://github.com/pi-node/solohost) on Pi Desktop. Entry for the Pi Next hackathon (deadline 5 Jan 2027, 23:59 PT).
+A one-page, terminal-style health dashboard for a Pi Network node running on Linux.
+Read-only, standard-library Python, no telemetry.
 
-It checks a Pi Node every minute and explains problems in plain words, optionally with an AI model.
+![Linux Node Doctor dashboard (demo data)](docs/screenshot.png)
+
+Node Doctor checks your node every minute: sync against Pi mainnet, the peer port, Horizon and
+the history archive, the node's Docker container, disk, memory, swap and clock sync. When something
+is wrong, the doctor panel explains it in plain words and gives fix steps (built-in rules, or any
+OpenAI-compatible model you choose).
+
+Not affiliated with or endorsed by the Pi Core Team.
+
+## Start here
+
+**Step-by-step guide for new users: [docs/INSTALL.md](docs/INSTALL.md).**
+
+Where does your Pi Node run?
+
+- **On a Linux machine, and you check it on that machine (or over SSH):**
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/get.sh | sudo sh
+  ```
+- **On a Linux machine, and you want to see it in Pi Desktop on your Windows or Mac PC:**
+  run this on the Linux node (use your PC's LAN IP), then follow [Agent mode](#agent-mode-linux-node--pi-desktop-on-another-computer):
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/get.sh | sudo sh -s -- --agent --allow-from 192.168.1.30
+  ```
+- **In Pi Desktop on Windows or Mac:** you probably don't need this app; Pi Desktop's own
+  Troubleshooting page covers that node.
+
+Updating later is one command on the node: `sudo node-doctor update`. The top bar of the
+dashboard always says which copy you are looking at: **on this node**, **via agent** (Pi Desktop
+reading a Linux node) or **Pi Desktop app** (network checks only), next to the version number.
+
+**Upgrading from 0.1.x?** Uninstall the old Node Doctor in Pi Desktop first (and remove any
+container you started by hand: `docker ps -a --filter name=node-doctor`), then use the commands above.
+
+## Three ways to run it
+
+| Setup | What you install | What you see |
+| --- | --- | --- |
+| **Linux node, view on the node** | Native install on the node | Everything |
+| **Linux node, view from Pi Desktop** (Windows or macOS) | Native install with `--agent` on the node, plus the SoloHost app in Pi Desktop | Everything |
+| **Pi Desktop only** | SoloHost app | Network checks only (sync, ports, Horizon, history) |
+
+### Native install (Linux, systemd)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/get.sh | sudo sh
+# or from a copy of the source:  sudo ./linux/install.sh   (add --agent for Pi Desktop, see below)
+```
+
+Requires systemd. Python 3.8+ is installed for you if missing. It creates:
+
+- `node-doctor.service`: the dashboard, as the unprivileged user `node-doctor`, heavily sandboxed.
+  It listens on `127.0.0.1:18431` because the dashboard has no login. From your laptop:
+  `ssh -L 18441:127.0.0.1:18431 user@your-node`, then open http://localhost:18441
+  (a different local port, because the Pi Desktop copy of Node Doctor uses 18431 on your PC).
+- `node-doctor-collect.timer`: a read-only helper that runs as root once a minute, because the
+  Docker socket and `ufw` need root. It runs only `docker ps/inspect/stats/logs`, `timedatectl show`
+  and `ufw status`, and writes one JSON file. Container logs are counted, never stored.
+- Settings in `/etc/node-doctor/node-doctor.env`. Restart after changes: `sudo systemctl restart node-doctor`.
+
+Manage it afterwards with one command:
+
+```sh
+node-doctor status                     # running? version? where to open it
+sudo node-doctor update                # download the latest release and reinstall (settings and agent token kept)
+sudo node-doctor update FILE.tar.gz    # same, from a release file you downloaded
+sudo node-doctor token                 # show the agent token
+sudo node-doctor uninstall --purge     # remove everything, settings included (leave out --purge to keep /etc/node-doctor)
+```
+
+### Agent mode: Linux node + Pi Desktop on another computer
+
+`sudo ./linux/install.sh --agent` also opens a second, read-only endpoint on port 18432. It serves only
+the host and container facts, and only to callers with the token the installer prints once.
+Allow it from your PC only, for example `sudo ufw allow from 192.168.1.30 to any port 18432 proto tcp`.
+
+In Pi Desktop, install Node Doctor from SoloHost and set:
+
+- **Node address**: the node's LAN IP, for example `192.168.1.20`
+- **Linux node agent**: `http://192.168.1.20:18432`
+- **Agent token**: the token from the installer
+
+The token travels in plain HTTP on your LAN. It only unlocks read-only health facts, never control.
+
+### Pi Desktop only (SoloHost)
+
+Install Node Doctor from SoloHost in Pi Desktop. SoloHost runs it in a sealed container
+(no host folders, devices or Docker socket), so the system and container panels say
+"not available" unless you point it at an agent.
+
+## Settings
+
+Press **Settings** (or `s`) in the dashboard to set the node's name and address, the agent address
+and token (Pi Desktop), the container name, how often to check, whether incoming connections are
+expected (choose "Not expected" behind CGNAT or without port forwarding), the disk warning level and
+an alert link. They are saved in the app's data folder and override the env file / SoloHost Config.
+
+**If the node's LAN IP changes:** the native dashboard and the agent use `127.0.0.1` and all
+interfaces, so they keep working. Only the Pi Desktop side stores the node's address: update it in
+Settings, or better, reserve the IP for the node in your router (DHCP reservation). With an agent
+set, you only enter one address: the node address defaults to the agent's.
+
+## Supported Linux
+
+Any systemd distro with Python 3.8+ (the installer installs Python if it is missing, using apt, dnf,
+yum, pacman or zypper): Debian 11+, Ubuntu 20.04+, Raspberry Pi OS, Fedora, RHEL/Rocky/Alma 9,
+Arch, openSUSE. Docker from the distro, Docker's own repo or the Ubuntu snap. Firewall facts and
+`--allow-from` understand ufw and firewalld. Not supported natively: non-systemd systems such as
+Unraid and Alpine; use the Docker image there.
 
 ## What it checks
 
 | Check | Source | Notes |
 | --- | --- | --- |
-| Sync | Node ledger vs public Pi mainnet ledger | OK at 10 ledgers or fewer behind, fail above 60 |
-| Peer port | TCP connect to port 31402 | Closed means the node cannot reach other nodes |
-| Node API | Horizon root on port 31401 | Optional in Pi Desktop; most accurate ledger |
-| History archive | `/.well-known/stellar-history.json` on port 31403 | Fallback ledger (moves every 64 ledgers) |
+| Sync | Node ledger vs public Pi mainnet ledger | OK at 10 ledgers behind or fewer, fail above 60 |
+| Peer port | TCP connect to 31402 | Closed means the node cannot reach other nodes |
+| Node API | Horizon root on 31401 | Most accurate ledger |
+| History archive | `/.well-known/stellar-history.json` on 31403 | Fallback ledger (moves every 64 ledgers) |
+| Ports | TCP connect to 31400-31409 | Shows which answer |
+| Node container | Docker, via the helper | Stopped, unhealthy, killed for memory, restarts, error lines |
+| Disk space | Root and the node's data volume | Warn at 85%, fail at 95% |
+| Clock sync | `timedatectl` | A drifting clock stops consensus |
 
 ## Security model
 
-- SoloHost runs the app in a sealed container: no host folders, devices, Docker socket or host network.
-  The app cannot read the node's files, including its identity seed.
-- It never asks for a seed phrase, passphrase or wallet key. All checks are read-only network calls.
-- The optional AI doctor receives only the check results. The API key stays in the local `.env`.
+- Read-only. Nothing in Node Doctor starts, stops or changes the node, the container or the firewall.
+- It never asks for, reads or stores a seed phrase, passphrase or wallet key, and never reads the
+  node's data folder.
+- The AI doctor (optional) receives only the check results. The API key stays in your settings.
 - Standard library only: no third-party Python packages.
-
-## Run locally
-
-```sh
-python3 -m unittest discover -s tests
-NODE_HOST=192.168.1.99 DATA_DIR=./data python3 -m nodedoctor.server   # then open http://localhost:8080
-```
-
-## Publish
-
-1. Tag a release (`git tag v0.1.0 && git push origin v0.1.0`). CI tests, then pushes
-   `ghcr.io/nexus-pve/node-doctor:0.1.0` for amd64 and arm64.
-2. Make the package public in GitHub (Packages > node-doctor > Package settings > Change visibility).
-3. Validate `solohost/` with the SoloHost validator, then paste both files into SoloHost in Pi Desktop.
+- See [SECURITY.md](SECURITY.md) to report a problem.
 
 ## Configuration
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `NODE_HOST` | `host.docker.internal` | Where the node's ports can be reached. Works for a node on the same computer on Windows, macOS and Linux (on Linux without `host.docker.internal`, the app falls back to the Docker bridge gateway). For a node on another computer, use its LAN IP. |
+| `NODE_HOST` | `127.0.0.1` native, `host.docker.internal` in Docker | Where the node's ports answer |
+| `BIND`, `PORT` | `127.0.0.1`, `18431` native | Dashboard listen address |
 | `CHECK_INTERVAL` | `60` | Seconds between checks (minimum 15) |
+| `CONTAINER_NAME` | auto | Node container if auto-detect (image contains `pi-node`) is wrong |
+| `AGENT_BIND`, `AGENT_PORT`, `AGENT_TOKEN` | off | Agent endpoint on the Linux node |
+| `AGENT_URL`, `REMOTE_AGENT_TOKEN` | off | Read facts from an agent (Pi Desktop side) |
+| `PORT_SCAN` | `on` | Probe ports 31400-31409 |
 | `AI_MODE` | `rules` | `rules` or `openai` |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | empty | Any OpenAI-compatible endpoint |
 | `ALERT_WEBHOOK_URL` | empty | https ntfy, Discord or Slack webhook for down/recovered alerts |
 | `PUBLIC_HORIZON_URL` | `https://api.mainnet.minepi.com` | Public reference ledger |
+| `PEER_DETAILS`, `CORE_ADMIN_URL` | off | Peer counts from stellar-core's admin port (advanced) |
 
-## Platforms and troubleshooting
+## Develop
 
-Pi Node runs on Windows, macOS and Linux, and so does Node Doctor (image built for amd64 and arm64).
+```sh
+python3 -m unittest discover -s tests
+DEMO=on DATA_DIR=/tmp/nd BIND=127.0.0.1 PORT=18431 python3 -m nodedoctor.server   # synthetic data
+```
 
-- **"Can't reach your node at X"**: the Node address is wrong or the node is stopped. Fix the address in the app's Config and restart it.
-- **Pi Desktop says "Docker isn't running" on macOS while Docker works in Terminal**: Docker Desktop was installed per user. In Docker Desktop, Settings > Advanced, choose "System" for the CLI tools and turn on "Allow the default Docker socket to be used", then restart Pi Desktop.
-- **Peer counts**: incoming and outgoing connection counts are only on stellar-core's admin port (11626), which the Pi Node keeps internal because it also accepts control commands. Node Doctor does not ask you to open it.
+The UI is plain HTML, CSS and JavaScript in `nodedoctor/static/` and fits a 1280x800 screen
+without scrolling. Keys: `r` recheck, `d` ask the doctor. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+The Docker image `ghcr.io/nexus-pve/node-doctor` (amd64 and arm64) is built by CI on a manual run
+with a version number.
+
+## Troubleshooting
+
+- **"Can't reach your node at X"**: wrong Node address or the node is stopped.
+- **Container shows "No Pi Node container found"**: set `CONTAINER_NAME` in the env file.
+- **"Helper data is N min old"**: `systemctl status node-doctor-collect.timer` and
+  `journalctl -u node-doctor-collect`.
+- **Pi Desktop on macOS says "Docker isn't running"** while Docker works in Terminal: in Docker
+  Desktop, Settings > Advanced, choose "System" for the CLI tools and allow the default Docker
+  socket, then restart Pi Desktop.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Privacy: [PRIVACY.md](PRIVACY.md).

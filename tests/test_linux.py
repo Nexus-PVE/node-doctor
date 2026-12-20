@@ -1,0 +1,330 @@
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from types import SimpleNamespace
+
+from nodedoctor import checks, collect, doctor, server, system
+from nodedoctor.store import Store
+
+from test_checks import CFG, fake_fetch, up
+
+INSPECT = [{
+    "Config": {"Image": "pinetwork/pi-node-docker:organization-mainnet-v1.0-p28.0.1"},
+    "State": {"Status": "running", "StartedAt": "2026-12-17T02:10:00Z", "OOMKilled": False, "ExitCode": 0},
+    "RestartCount": 1,
+    "Mounts": [{"Type": "volume", "Source": "/var/lib/docker/volumes/mainnet/_data"}],
+}]
+
+
+class FakeRunner:
+    def __init__(self, state="running", ufw="Status: active\n\nTo Action From\n31400:31409/tcp ALLOW Anywhere\n"):
+        self.calls = []
+        self.state, self.ufw = state, ufw
+
+    def __call__(self, argv):
+        self.calls.append(argv)
+        if argv[:2] == ["docker", "ps"]:
+            return "portainer\tportainer/portainer-ce\nmainnet\tpinetwork/pi-node-docker:org-mainnet\n"
+        if argv[:2] == ["docker", "inspect"]:
+            d = json.loads(json.dumps(INSPECT))
+            d[0]["State"]["Status"] = self.state
+            return json.dumps(d)
+        if argv[:2] == ["docker", "stats"]:
+            return json.dumps({"CPUPerc": "18.40%", "MemPerc": "67.90%", "MemUsage": "10.6GiB / 15.6GiB"})
+        if argv[:2] == ["docker", "logs"]:
+            return "ok\nERROR db busy\nwarning x\nfatal: y\npanicked? no\n"
+        if argv[0] == "timedatectl":
+            return "NTP=yes\nNTPSynchronized=yes\n"
+        if argv[0] == "ufw":
+            return self.ufw
+        raise OSError("unexpected " + " ".join(argv))
+
+
+READ_ONLY = {("docker", "ps"), ("docker", "inspect"), ("docker", "stats"), ("docker", "logs"),
+             ("timedatectl", "show"), ("ufw", "status")}
+
+
+class CollectTest(unittest.TestCase):
+    def test_collect_finds_container_and_counts_errors_only(self):
+        r = FakeRunner()
+        with unittest.mock.patch("shutil.which", return_value="/usr/sbin/ufw"):
+            f = collect.collect(r, now=1000.0)
+        c = f["container"]
+        self.assertEqual(c["name"], "mainnet")
+        self.assertEqual(c["state"], "running")
+        self.assertEqual(c["errors_10m"], 2)  # ERROR and fatal; log text is not kept
+        self.assertNotIn("db busy", json.dumps(f))
+        self.assertEqual(c["cpu_pct"], 18.4)
+        self.assertTrue(f["clock"]["synced"])
+        self.assertTrue(f["firewall"]["node_ports_allowed"])
+
+    def test_only_read_only_commands(self):
+        r = FakeRunner()
+        with unittest.mock.patch("shutil.which", return_value="/usr/sbin/ufw"):
+            collect.collect(r)
+        for argv in r.calls:
+            self.assertIn(tuple(argv[:2]), READ_ONLY, argv)
+
+    def test_no_docker(self):
+        def runner(argv):
+            raise OSError("no docker")
+        f = collect.collect(runner)
+        self.assertIn("error", f["container"])
+        self.assertEqual(f["clock"], {"synced": None})
+
+    def test_disk_dedup(self):
+        st = SimpleNamespace(f_blocks=100, f_bavail=40, f_frsize=1000)
+        d = collect.disk_facts(["/", "/var"], statvfs=lambda p: st)
+        self.assertEqual(len(d), 1)
+        self.assertEqual(d[0]["used_pct"], 60.0)
+
+    def test_peer_connections_from_proc(self):
+        hdr = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid\n"
+        rows = [
+            "0: 0100007F:7A6A 00000000:0000 0A 0",       # listening on 31338: ignored
+            "1: 0A000002:7A6A 05060708:C350 01 0",       # local 31338 (0x7A6A) -> no
+            "2: 0A000002:7AAA 05060708:C350 01 0",       # local 31402 (0x7AAA) -> incoming
+            "3: 0A000002:7AAA 05060709:C351 01 0",       # incoming
+            "4: 0A000002:9C40 0506070A:7AAA 01 0",       # remote 31402 -> outgoing
+            "5: 0A000002:9C41 0506070B:2D69 01 0",       # remote 11625 -> outgoing
+            "6: 0A000002:9C42 0506070C:7AAA 06 0",       # TIME_WAIT: ignored
+            "7: 0A000002:2D6A 0506070D:C352 01 0",       # local 11626 admin: ignored
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(f"{d}/42/net")
+            Path(d, "42/net/tcp").write_text(hdr + "\n".join(rows) + "\n")
+            got = collect.peer_connections(42, proc=d)
+            self.assertEqual(got, {"peers_in": 2, "peers_out": 2})
+            self.assertEqual(collect.peer_connections(43, proc=d), {})
+
+    def test_peers_check(self):
+        c = {x.id: x for x in system.system_checks(facts(container={"name": "m", "state": "running", "peers_in": 0, "peers_out": 7}))}
+        self.assertEqual(c["peers"].status, "warn")
+        c = {x.id: x for x in system.system_checks(facts(container={"name": "m", "state": "running", "peers_in": 21, "peers_out": 7}))}
+        self.assertEqual(c["peers"].status, "ok")
+        self.assertIn("21 incoming", c["peers"].detail)
+
+    def test_write_atomic_world_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "facts.json")
+            collect.write_atomic(p, {"a": 1})
+            self.assertEqual(json.load(open(p)), {"a": 1})
+            self.assertEqual(os.stat(p).st_mode & 0o777, 0o644)
+
+
+def facts(**over):
+    f = {"collected_at": time.time(), "container": {"name": "mainnet", "state": "running", "restarts": 0},
+         "disks": [{"path": "/", "total": 100e9, "free": 50e9, "used_pct": 50.0}],
+         "clock": {"synced": True}}
+    f.update(over)
+    return f
+
+
+class SystemChecksTest(unittest.TestCase):
+    def by_id(self, f):
+        return {c.id: c for c in system.system_checks(f)}
+
+    def test_none_in_container_mode(self):
+        self.assertEqual(system.system_checks(None), [])
+
+    def test_healthy(self):
+        c = self.by_id(facts())
+        self.assertEqual({k: v.status for k, v in c.items()}, {"container": "ok", "disk": "ok", "clock": "ok"})
+
+    def test_stopped_container_fails_and_scores(self):
+        extra = system.system_checks(facts(container={"name": "mainnet", "state": "exited", "oom_killed": True}))
+        self.assertEqual(extra[0].status, "fail")
+        self.assertIn("out of memory", extra[0].detail)
+        rep = checks.run_checks(dict(CFG, port_scan=False), fake_fetch(), up, extra=extra)
+        self.assertEqual(rep.level, "fail")
+        self.assertLess(rep.score, 100)
+
+    def test_disk_thresholds(self):
+        self.assertEqual(self.by_id(facts(disks=[{"path": "/", "used_pct": 90, "free": 1e9}]))["disk"].status, "warn")
+        self.assertEqual(self.by_id(facts(disks=[{"path": "/", "used_pct": 97, "free": 1e9}]))["disk"].status, "fail")
+
+    def test_clock_unsynced_warns(self):
+        self.assertEqual(self.by_id(facts(clock={"synced": False}))["clock"].status, "warn")
+
+    def test_stale_facts(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump(facts(collected_at=time.time() - 900), f)
+        try:
+            loaded = system.load_facts(f.name)
+            self.assertTrue(loaded["stale"])
+            self.assertEqual(system.system_checks(loaded)[0].status, "unknown")
+        finally:
+            os.unlink(f.name)
+
+    def test_host_stats_from_proc(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "loadavg").write_text("0.50 0.40 0.30 1/200 999\n")
+            Path(d, "uptime").write_text("12345.6 100.0\n")
+            Path(d, "meminfo").write_text("MemTotal: 1000 kB\nMemAvailable: 250 kB\nSwapTotal: 100 kB\nSwapFree: 50 kB\n")
+            h = system.host_stats(d)
+        self.assertEqual(h["load"], [0.5, 0.4, 0.3])
+        self.assertEqual(h["mem_used_pct"], 75.0)
+        self.assertEqual(h["swap_used_pct"], 50.0)
+        self.assertEqual(h["uptime_s"], 12345)
+
+    def test_rules_have_linux_steps(self):
+        rep = {"score": 40, "checks": [{"id": "container", "label": "Node container", "status": "fail", "detail": ""}]}
+        d = doctor.rule_diagnosis(rep)
+        self.assertTrue(any("docker start" in s for s in d["steps"]))
+
+
+class PortScanTest(unittest.TestCase):
+    def test_scan_range(self):
+        ports = checks.scan_ports("node", lambda h, p, t: p == 31402, 1)
+        self.assertEqual(len(ports), 10)
+        self.assertTrue(ports["31402"])
+        self.assertFalse(ports["31400"])
+
+
+TOKEN = "t" * 32
+
+
+class AgentTest(unittest.TestCase):
+    """Linux node serves facts with a token; Pi Desktop app reads them."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        fpath = str(Path(self.tmp.name) / "facts.json")
+        collect.write_atomic(fpath, facts(container={"name": "mainnet", "state": "running", "restarts": 0,
+                                                     "data_mounts": ["/srv/secret-path"]}))
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", facts_file=fpath, agent_token=TOKEN)
+        self.node_app = server.App(cfg, Store(str(Path(self.tmp.name) / "n.db")), fake_fetch(), up)
+        self.asrv = server.ThreadingHTTPServer(("127.0.0.1", 0), server.make_agent_handler(self.node_app))
+        threading.Thread(target=self.asrv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.asrv.server_address[1]}"
+
+    def tearDown(self):
+        self.asrv.shutdown()
+        self.tmp.cleanup()
+
+    def test_token_required(self):
+        for tok in ("", "wrong"):
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                server.fetch_agent(self.url + "/api/agent/facts", tok, 2)
+            self.assertEqual(cm.exception.code, 401)
+
+    def test_only_facts_path(self):
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            server.fetch_agent(self.url + "/api/status", TOKEN, 2)
+        self.assertEqual(cm.exception.code, 404)
+
+    def test_payload_hides_mount_paths(self):
+        data = server.fetch_agent(self.url + "/api/agent/facts", TOKEN, 2)
+        self.assertEqual(data["facts"]["container"]["name"], "mainnet")
+        self.assertNotIn("secret-path", json.dumps(data))
+        self.assertIn("load", data["host"])
+
+    def test_remote_dashboard_uses_agent(self):
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", port_scan=False,
+                   agent_url=self.url, remote_token=TOKEN)
+        app = server.App(cfg, Store(str(Path(self.tmp.name) / "r.db")), fake_fetch(), up)
+        s = app.status()
+        self.assertEqual(s["mode"], "remote")
+        self.assertIn("load", s["host"])
+        ids = {c["id"]: c["status"] for c in s["report"]["checks"]}
+        self.assertEqual(ids["container"], "ok")
+
+    def test_remote_agent_down_is_unknown(self):
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", port_scan=False,
+                   agent_url="http://127.0.0.1:9", remote_token=TOKEN, timeout=1)
+        app = server.App(cfg, Store(str(Path(self.tmp.name) / "d.db")), fake_fetch(), up)
+        ids = {c["id"]: c for c in app.check_once()["checks"]}
+        self.assertEqual(ids["container"]["status"], "unknown")
+        self.assertEqual(ids["sync"]["status"], "ok")
+
+
+import unittest.mock  # noqa: E402
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class SettingsTest(unittest.TestCase):
+    def setUp(self):
+        from nodedoctor import settings as st
+        self.st = st
+        self.tmp = tempfile.TemporaryDirectory()
+        cfg = server.load_config({"NODE_HOST": "node", "DATA_DIR": self.tmp.name, "PUBLIC_HORIZON_URL": "https://public"})
+        cfg.update(port_scan=False, timeout=1)
+        self.app = server.App(cfg, Store(str(Path(self.tmp.name) / "s.db")), fake_fetch(), up)
+        self.srv = server.ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.app))
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.tmp.cleanup()
+
+    def post(self, body, headers=None):
+        h = {"Content-Type": "application/json", "X-Node-Doctor": "settings"}
+        h.update(headers or {})
+        req = urllib.request.Request(self.base + "/api/settings", data=json.dumps(body).encode(), headers=h, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_validation(self):
+        v = self.st.validate
+        self.assertEqual(v({"NODE_HOST": " 192.168.1.20 "}, {})["NODE_HOST"], "192.168.1.20")
+        for bad in ({"NODE_HOST": "a b"}, {"AGENT_URL": "ftp://x"}, {"AGENT_URL": "http://x/path"},
+                    {"ALERT_WEBHOOK_URL": "http://x"}, {"CHECK_INTERVAL": "5"}, {"DISK_WARN": "99"},
+                    {"CONTAINER_NAME": "a;rm -rf"}, {"NODE_NAME": "x" * 41}):
+            with self.assertRaises(ValueError, msg=bad):
+                v(bad, {})
+
+    def test_secret_kept_when_empty_and_cleared_with_dash(self):
+        v = self.st.validate
+        old = {"REMOTE_AGENT_TOKEN": "abc"}
+        self.assertEqual(v({"REMOTE_AGENT_TOKEN": ""}, old)["REMOTE_AGENT_TOKEN"], "abc")
+        self.assertNotIn("REMOTE_AGENT_TOKEN", v({"REMOTE_AGENT_TOKEN": "-"}, old))
+
+    def test_save_applies_live_and_hides_secrets(self):
+        code, view = self.post({"NODE_NAME": "Pi Linux", "NODE_HOST": "10.1.2.3", "CHECK_INTERVAL": "300",
+                                "ALERT_WEBHOOK_URL": "https://ntfy.sh/x", "DISK_WARN": "80"})
+        self.assertEqual(code, 200)
+        self.assertEqual(self.app.cfg["peer_host"], "10.1.2.3")
+        self.assertEqual(self.app.cfg["horizon_url"], "http://10.1.2.3:31401")
+        self.assertEqual(self.app.cfg["interval"], 300)
+        self.assertEqual(self.app.cfg["disk_warn"], 80.0)
+        self.assertTrue(view["ALERT_WEBHOOK_URL_set"])
+        self.assertNotIn("ntfy.sh", json.dumps(view))
+        saved = Path(self.tmp.name, "settings.json")
+        self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+        with urllib.request.urlopen(self.base + "/api/settings", timeout=5) as r:
+            self.assertNotIn("ntfy.sh", r.read().decode())
+
+    def test_cross_site_requests_refused(self):
+        self.assertEqual(self.post({"NODE_NAME": "x"}, {"X-Node-Doctor": ""})[0], 403)
+        self.assertEqual(self.post({"NODE_NAME": "x"}, {"Content-Type": "text/plain"})[0], 403)
+        self.assertEqual(self.post({"NODE_NAME": "x"}, {"Origin": "http://evil.example"})[0], 403)
+        self.assertEqual(self.post({"NODE_HOST": "bad host"})[0], 400)
+
+    def test_settings_survive_restart(self):
+        self.post({"NODE_HOST": "10.9.9.9"})
+        saved = self.st.load(self.tmp.name)
+        cfg = server.load_config({"NODE_HOST": "node", **saved})
+        self.assertEqual(cfg["peer_host"], "10.9.9.9")
+
+    def test_agent_url_gives_node_host(self):
+        cfg = server.load_config({"AGENT_URL": "http://192.168.7.8:18432"})
+        self.assertEqual(cfg["peer_host"], "192.168.7.8")
+        cfg = server.load_config({"AGENT_URL": "http://192.168.7.8:18432", "NODE_HOST": "10.0.0.1"})
+        self.assertEqual(cfg["peer_host"], "10.0.0.1")
+
+    def test_inbound_not_expected(self):
+        f = facts(container={"name": "m", "state": "running", "peers_in": 0, "peers_out": 7})
+        c = {x.id: x for x in system.system_checks(f, expect_inbound=False)}
+        self.assertEqual(c["peers"].status, "ok")
