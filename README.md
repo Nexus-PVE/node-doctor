@@ -39,7 +39,15 @@ Requires Python 3.10+ and systemd. It creates:
   and `ufw status`, and writes one JSON file. Container logs are counted, never stored.
 - Settings in `/etc/node-doctor/node-doctor.env`. Restart after changes: `sudo systemctl restart node-doctor`.
 
-Uninstall: `sudo ./linux/install.sh --uninstall`.
+Manage it afterwards with one command:
+
+```sh
+node-doctor status                     # running? version? where to open it
+sudo node-doctor update                # download the latest release and reinstall (settings and agent token kept)
+sudo node-doctor update FILE.tar.gz    # same, from a release file you downloaded
+sudo node-doctor token                 # show the agent token
+sudo node-doctor uninstall --purge     # remove everything, settings included (leave out --purge to keep /etc/node-doctor)
+```
 
 ### Agent mode: Linux node + Pi Desktop on another computer
 

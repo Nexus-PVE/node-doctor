@@ -1,0 +1,46 @@
+#!/bin/sh
+# node-doctor: manage Linux Node Doctor on this machine.
+#   sudo node-doctor update            download the latest release and reinstall (settings kept)
+#   sudo node-doctor update FILE.tar.gz   reinstall from a downloaded release file instead
+#   sudo node-doctor uninstall [--purge]   remove it (--purge also deletes /etc/node-doctor)
+#   node-doctor status                 is it running, which version, where to open it
+#   sudo node-doctor token             print the agent token (agent mode only)
+set -eu
+ENV=/etc/node-doctor/node-doctor.env
+need_root() { [ "$(id -u)" = 0 ] || { echo "error: run with sudo: sudo node-doctor $1" >&2; exit 1; }; }
+version() { PYTHONPATH=/opt/node-doctor python3 -c 'from nodedoctor.server import VERSION; print(VERSION)' 2>/dev/null || echo unknown; }
+case "${1:-help}" in
+  update)
+    need_root update
+    echo "Installed version: $(version)"
+    if [ -n "${2:-}" ]; then
+      [ -f "$2" ] || { echo "error: no such file: $2" >&2; exit 1; }
+      TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+      tar xzf "$2" -C "$TMP" --strip-components=1
+      [ -f "$TMP/linux/install.sh" ] || { echo "error: $2 is not a Node Doctor release" >&2; exit 1; }
+      sh "$TMP/linux/install.sh"
+    else
+      sh /opt/node-doctor/get.sh
+    fi
+    echo "Now running version: $(version)"
+    ;;
+  uninstall)
+    need_root uninstall
+    TMP=$(mktemp -d); cp /opt/node-doctor/install.sh "$TMP/install.sh"
+    shift; sh "$TMP/install.sh" --uninstall "$@"; rm -rf "$TMP"
+    ;;
+  status)
+    echo "Linux Node Doctor $(version)"
+    printf 'dashboard: %s   helper timer: %s\n' "$(systemctl is-active node-doctor.service || true)" "$(systemctl is-active node-doctor-collect.timer || true)"
+    if [ -r "$ENV" ]; then
+      PORT=$(sed -n 's/^PORT=//p' "$ENV"); BIND=$(sed -n 's/^BIND=//p' "$ENV")
+      echo "open: http://${BIND:-127.0.0.1}:${PORT:-18431}"
+      grep -q '^AGENT_TOKEN=..*' "$ENV" && echo "agent: on (port $(sed -n 's/^AGENT_PORT=//p' "$ENV" | grep . || echo 18432))" || echo "agent: off"
+    fi
+    ;;
+  token)
+    need_root token
+    sed -n 's/^AGENT_TOKEN=//p' "$ENV" | grep . || { echo "agent mode is off (install with --agent)" >&2; exit 1; }
+    ;;
+  *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

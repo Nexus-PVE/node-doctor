@@ -6,7 +6,9 @@
 #                                           app on another computer (Pi Desktop), token-protected
 #   sudo ./linux/install.sh --agent --allow-from 192.168.1.30
 #                                           same, and allow that PC through ufw (if ufw is active)
-#   sudo ./linux/install.sh --uninstall     remove units, code and user (keeps /etc/node-doctor)
+#   sudo ./linux/install.sh --uninstall [--purge]
+#                                           remove units, code and user (--purge also /etc/node-doctor)
+# After install, manage it with the node-doctor command (status, update, uninstall, token).
 #
 # Creates: user node-doctor, /opt/node-doctor, /var/lib/node-doctor, /etc/node-doctor/node-doctor.env,
 # node-doctor.service (unprivileged) and node-doctor-collect.timer (root, read-only helper).
@@ -34,12 +36,13 @@ pkg_install() {
   fi
 }
 
-AGENT=0; ALLOW_FROM=""; UNINSTALL=0
+AGENT=0; ALLOW_FROM=""; UNINSTALL=0; PURGE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --agent) AGENT=1 ;;
     --allow-from) [ $# -ge 2 ] || die "--allow-from needs an IP address"; ALLOW_FROM=$2; AGENT=1; shift ;;
     --uninstall) UNINSTALL=1 ;;
+    --purge) PURGE=1 ;;
     *) die "unknown option: $1" ;;
   esac
   shift
@@ -50,8 +53,14 @@ if [ "$UNINSTALL" = 1 ]; then
   for u in $UNITS; do rm -f "/etc/systemd/system/$u"; done
   systemctl daemon-reload
   rm -rf /opt/node-doctor /var/lib/node-doctor
+  rm -f /usr/local/bin/node-doctor
   id node-doctor >/dev/null 2>&1 && userdel node-doctor
-  echo "Node Doctor removed. Settings kept in /etc/node-doctor (delete it yourself if you want)."
+  if [ "$PURGE" = 1 ]; then
+    rm -rf /etc/node-doctor
+    echo "Node Doctor removed completely, including /etc/node-doctor."
+  else
+    echo "Node Doctor removed. Settings kept in /etc/node-doctor (use --purge to delete them too)."
+  fi
   exit 0
 fi
 
@@ -74,6 +83,9 @@ id node-doctor >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /
 install -d -m 0755 /opt/node-doctor
 rm -rf /opt/node-doctor/nodedoctor
 cp -R "$SRC/nodedoctor" /opt/node-doctor/
+cp "$SRC/linux/install.sh" "$SRC/get.sh" /opt/node-doctor/
+install -d -m 0755 /usr/local/bin
+install -m 0755 "$SRC/linux/node-doctor" /usr/local/bin/node-doctor
 find /opt/node-doctor -name __pycache__ -prune -exec rm -rf {} +
 chown -R root:root /opt/node-doctor && chmod -R go-w /opt/node-doctor
 
@@ -145,4 +157,4 @@ systemctl restart node-doctor.service
 
 PORT=$(sed -n 's/^PORT=//p' "$ENV"); BIND=$(sed -n 's/^BIND=//p' "$ENV")
 echo "Node Doctor is running: http://${BIND:-127.0.0.1}:${PORT:-18431}"
-echo "Status: systemctl status node-doctor node-doctor-collect.timer"
+echo "Manage it with: node-doctor status | sudo node-doctor update | sudo node-doctor uninstall [--purge]"
