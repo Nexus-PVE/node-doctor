@@ -97,6 +97,18 @@ In Pi Desktop, install Node Doctor from SoloHost and set:
 
 The token travels in plain HTTP on your LAN. It only unlocks read-only health facts, never control.
 
+### Several nodes on one page
+
+Press **nodes** under the health score (or `m`) to see every node side by side: health, score,
+ledgers behind, peers, protocol, 24 h uptime, when it was last checked and what is wrong. A node
+that does not answer shows as DOWN.
+
+Each extra node needs Linux Node Doctor 0.7.0 or newer installed with `--agent`. On the
+**Nodes** page, enter its name, its LAN IP and its agent token
+(`sudo grep AGENT_TOKEN /etc/node-doctor/node-doctor.env` on that node). The list is kept in this
+machine's data folder, readable by Node Doctor only, and the page never shows a token again. Allow
+port 18432 on each node only from the machine that runs this page.
+
 ### Pi Desktop only (SoloHost)
 
 Install Node Doctor from SoloHost in Pi Desktop. SoloHost runs it in a sealed container
@@ -212,6 +224,22 @@ It reads the `/metrics` above through Prometheus, so set up the scrape first.
 1. In Grafana, open **Dashboards › New › Import**.
 2. Upload `grafana/linux-node-doctor.json` (or paste its contents).
 3. Pick your Prometheus data source and click **Import**.
+
+**No Grafana yet?** [`grafana/stack/`](grafana/stack/) starts Prometheus and Grafana with this
+dashboard already loaded, on the machine where Linux Node Doctor runs:
+
+```sh
+cd node-doctor/grafana/stack
+cp .env.example .env
+nano .env                  # set GRAFANA_ADMIN_PASSWORD
+docker compose up -d
+```
+
+Then open `http://<that machine's IP>:3000` and sign in as `admin`. Prometheus listens on
+127.0.0.1 only and keeps 30 days (`RETENTION`). Set `GRAFANA_BIND=127.0.0.1` to keep Grafana on
+that machine only. Memory: Prometheus about 40 MB, Grafana about 450 MB (capped at 640 MB), so
+check free memory first on a node that is already tight. `docker compose down` stops both;
+`docker compose down -v` also deletes their data.
 
 It shows: health, score, ledgers behind, 24 h uptime, peers, quorum and clock at the top; ledger
 lag, a timeline of every check and the score over time; peers, quorum validators and quorum lag;

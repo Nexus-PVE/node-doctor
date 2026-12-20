@@ -19,11 +19,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import alerts, checks, doctor, metrics, selfupdate, settings, system
+from . import alerts, checks, doctor, fleet, metrics, selfupdate, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 STORE_EVERY = 15.0   # seconds between stored samples when checks run faster
 PUBLIC_EVERY = 10.0  # seconds between asks to the public Pi API
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
@@ -197,10 +197,12 @@ def make_agent_handler(app: "App"):
 
         def do_GET(self):  # noqa: N802
             path = self.path.split("?", 1)[0]
-            if path not in ("/api/agent/facts", "/api/agent/report"):
+            if path not in ("/api/agent/facts", "/api/agent/report", "/api/agent/summary"):
                 return self._send(404, {"error": "not found"})
             if not self._authorised():
                 return self._send(401, {"error": "token required"})
+            if path == "/api/agent/summary":
+                return self._send(200, app.summary())
             if path == "/api/agent/report":
                 tz = self.path.partition("?")[2].partition("tz=")[2].split("&")[0]
                 return self._send(200, app.agent_report(int(tz) if tz.lstrip("-").isdigit() and len(tz) < 6 else 0))
@@ -243,6 +245,7 @@ class App:
         self._last_report: dict | None = None       # newest check, also when not stored
         self._stored: tuple[float, str] | None = None  # (time, level) of the last stored sample
         self._pub_cache: dict = {}
+        self._nodes_cache: tuple[float, list] | None = None
         self.latest_fetch = fetch_latest
         self.update_dir = UPDATE_DIR
         self.update_unit = UPDATE_UNIT
@@ -503,6 +506,28 @@ class App:
                 "update": self.local_update_state(),
                 "disk_trend": self.store.disk_trend()}
 
+    def summary(self) -> dict:
+        st = self.status()
+        return fleet.summary(st.get("report"), st)
+
+    def nodes_view(self) -> dict:
+        """This node plus every node added on the Nodes page, each asked at most every 10 s."""
+        now = time.time()
+        if self._nodes_cache and now - self._nodes_cache[0] < 10:
+            others = self._nodes_cache[1]
+        else:
+            others = fleet.fetch_all(fleet.load(self.cfg["data_dir"]), self.agent_fetch, min(5.0, self.cfg.get("timeout", 4) + 1))
+            self._nodes_cache = (now, others)
+        me = dict(self.summary(), name=self.cfg.get("node_name", "") or "This node", url="", ok=True, self=True)
+        return {"now": now, "nodes": [me] + others, "saved": fleet.public(fleet.load(self.cfg["data_dir"]))}
+
+    def change_nodes(self, body) -> dict:
+        if self.cfg.get("demo"):
+            raise PermissionError("Nodes can't be changed in demo mode.")
+        fleet.change(self.cfg["data_dir"], body)
+        self._nodes_cache = None
+        return self.nodes_view()
+
     def agent_report(self, tz_minutes: int = 0) -> dict:
         """The node's own 7-day history, for a Node Doctor app on another computer."""
         return self.history_report(tz_minutes, local_only=True)
@@ -679,6 +704,8 @@ def make_handler(app: App):
                 return self._json(app.update_info(force="check=1" in self.path.partition("?")[2]))
             if path == "/api/network":
                 return self._json(app.network())
+            if path == "/api/nodes":
+                return self._json(app.nodes_view())
             if path == "/api/report":
                 tz = self.path.partition("?")[2].partition("tz=")[2].split("&")[0]
                 return self._json(app.history_report(int(tz) if tz.lstrip("-").isdigit() and len(tz) < 6 else 0))
@@ -719,6 +746,19 @@ def make_handler(app: App):
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
 
+        def _change_nodes(self):
+            if not self._same_origin():
+                return self._json({"error": "Forbidden"}, 403)
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > 4096:
+                    raise ValueError("Too large")
+                return self._json(app.change_nodes(json.loads(self.rfile.read(n) or b"{}")))
+            except PermissionError as e:
+                return self._json({"error": str(e)}, 403)
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+
         def _post(self):
             path = self.path.split("?", 1)[0]
             if path == "/api/check":
@@ -727,6 +767,8 @@ def make_handler(app: App):
                 return self._json(app.diagnose())
             if path == "/api/settings":
                 return self._save_settings()
+            if path == "/api/nodes":
+                return self._change_nodes()
             if path == "/api/alert-test":
                 if not self._same_origin():
                     return self._json({"error": "Forbidden"}, 403)

@@ -146,6 +146,20 @@ class DemoApp(App):
                      "mem_total": 16.7e9, "mem_used_pct": 71.3, "swap_total": 4.3e9, "swap_used_pct": 27.9}
         return s
 
+    def nodes_view(self) -> dict:
+        v = super().nodes_view()
+        now = v["now"]
+        v["nodes"] += [
+            {"name": "backup-node", "url": "http://192.168.1.51:18432", "ok": True, "version": "0.7.0", "checked_at": now - 20,
+             "score": 85, "level": "warn", "lag": 2, "local_ledger": None, "uptime_24h": 99.6, "failing": [],
+             "warning": ["Peer port"], "protocol": 28, "supported_protocol": 28, "network_protocol": 28, "peers_in": 0, "peers_out": 8},
+            {"name": "office-pi", "url": "http://192.168.1.52:18432", "ok": True, "version": "0.6.4", "checked_at": now - 45,
+             "score": 40, "level": "fail", "lag": 812, "local_ledger": None, "uptime_24h": 71.2, "failing": ["Sync"],
+             "warning": [], "protocol": 28, "supported_protocol": 28, "network_protocol": 28, "peers_in": 3, "peers_out": 8},
+            {"name": "vps-node", "url": "http://10.0.0.7:18432", "ok": False, "error": "Can't reach it (TimeoutError)."},
+        ]
+        return v
+
 
 def make_app(cfg: dict, store: Store) -> App:
     fd, path = tempfile.mkstemp(prefix="nd-demo-facts-", suffix=".json")
