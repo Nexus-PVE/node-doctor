@@ -266,6 +266,43 @@ class AgentTest(unittest.TestCase):
         ids = {c["id"]: c["status"] for c in s["report"]["checks"]}
         self.assertEqual(ids["container"], "ok")
 
+    def test_update_through_agent(self):
+        """Pi Desktop's button asks the node's own update service; the token is required."""
+        req = urllib.request.Request(self.url + "/api/agent/update", data=b"{}", method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.urlopen(req, timeout=5)
+        self.assertEqual(cm.exception.code, 401)
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", port_scan=False,
+                   agent_url=self.url, remote_token=TOKEN, data_dir=self.tmp.name)
+        app = server.App(cfg, Store(str(Path(self.tmp.name) / "u.db")), fake_fetch(), up)
+        app.latest_fetch = lambda: "9.9.9"
+        # Node without the update service (for example a Docker install): refused, nothing written.
+        self.node_app.cfg["data_dir"] = str(Path(self.tmp.name) / "node")
+        Path(self.node_app.cfg["data_dir"]).mkdir()
+        self.node_app.update_unit = str(Path(self.tmp.name) / "none")
+        self.assertFalse(app.update_info()["can_update"])
+        with self.assertRaises(PermissionError):
+            app.request_update()
+        unit = Path(self.tmp.name) / "node-doctor-update.path"
+        unit.write_text("")
+        self.node_app.update_unit = str(unit)
+        app._remote_cache = None
+        u = app.update_info()
+        self.assertTrue(u["can_update"] and u["agent_newer"] and not u["pending"])
+        self.assertTrue(app.request_update()["pending"])
+        self.assertTrue((Path(self.node_app.cfg["data_dir"]) / "update-request").exists())
+        # Nothing is written on the Pi Desktop side.
+        self.assertFalse((Path(self.tmp.name) / "update-request").exists())
+
+    def test_old_agent_gives_a_clear_message(self):
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", agent_url=self.url, remote_token=TOKEN)
+        app = server.App(cfg, Store(str(Path(self.tmp.name) / "o.db")), fake_fetch(), up)
+        err = urllib.error.HTTPError(self.url, 404, "nf", {}, None)
+        app.agent_fetch = unittest.mock.Mock(side_effect=err)
+        with self.assertRaises(PermissionError) as cm:
+            app.request_update()
+        self.assertIn("sudo node-doctor update", str(cm.exception))
+
     def test_remote_agent_down_is_unknown(self):
         cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", port_scan=False,
                    agent_url="http://127.0.0.1:9", remote_token=TOKEN, timeout=1)
@@ -415,6 +452,21 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(self.app.latest_version(), "")
         self.assertEqual(len(calls), 1)
         self.assertFalse(self.app.update_info()["newer"])
+
+    def test_check_now_skips_the_cache(self):
+        calls = []
+        self.app.latest_fetch = lambda: calls.append(1) or "1.0.0"
+        self.app.latest_version()
+        self.app.latest_version()
+        self.assertEqual(len(calls), 1)
+        self.app._latest = (self.app._latest[0] - 60, "1.0.0")
+        self.app.latest_version()
+        self.assertEqual(len(calls), 1)            # still cached for a normal read
+        with urllib.request.urlopen(self.base + "/api/update?check=1", timeout=5) as r:
+            json.loads(r.read())
+        self.assertEqual(len(calls), 2)            # the button asks GitHub now
+        self.app.latest_version(force=True)
+        self.assertEqual(len(calls), 2)            # but not more than every 20 s
 
     def test_agent_address_shortcuts(self):
         a = self.st.agent_url

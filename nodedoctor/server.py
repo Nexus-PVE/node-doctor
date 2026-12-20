@@ -23,7 +23,7 @@ from . import alerts, checks, doctor, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
 UPDATE_DIR = "/var/lib/node-doctor/update"
 UPDATE_UNIT = "/etc/systemd/system/node-doctor-update.path"
@@ -135,16 +135,19 @@ def load_config(env: dict | None = None, resolve: bool | None = None) -> dict:
     return cfg
 
 
-def fetch_agent(url: str, token: str, timeout: float):
+def fetch_agent(url: str, token: str, timeout: float, method: str = "GET"):
     import urllib.request
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}",
-                                               "User-Agent": f"NodeDoctor/{VERSION}"})
+                                               "User-Agent": f"NodeDoctor/{VERSION}"},
+                                 method=method, data=b"{}" if method == "POST" else None)
     with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 (operator-configured URL)
         return json.loads(r.read(500_000).decode("utf-8"))
 
 
 def make_agent_handler(app: "App"):
-    """Second listener on the Linux node: serves only GET /api/agent/facts, token required."""
+    """Second listener on the Linux node, token required for everything:
+    GET /api/agent/facts (read-only facts) and POST /api/agent/update (ask the node's root
+    update service to install the newest official release; it never takes a version or URL)."""
     token = app.cfg["agent_token"].encode()
 
     class AgentHandler(BaseHTTPRequestHandler):
@@ -162,14 +165,30 @@ def make_agent_handler(app: "App"):
             self.end_headers()
             self.wfile.write(body)
 
+        def _authorised(self) -> bool:
+            auth = self.headers.get("Authorization", "")
+            got = (auth[7:] if auth.startswith("Bearer ") else "").strip().encode()
+            return bool(token) and hmac.compare_digest(got, token)
+
         def do_GET(self):  # noqa: N802
             if self.path.split("?", 1)[0] != "/api/agent/facts":
                 return self._send(404, {"error": "not found"})
-            auth = self.headers.get("Authorization", "")
-            got = (auth[7:] if auth.startswith("Bearer ") else "").strip().encode()
-            if not token or not hmac.compare_digest(got, token):
+            if not self._authorised():
                 return self._send(401, {"error": "token required"})
             return self._send(200, app.agent_payload())
+
+        def do_POST(self):  # noqa: N802
+            if self.path.split("?", 1)[0] != "/api/agent/update":
+                return self._send(404, {"error": "not found"})
+            if not self._authorised():
+                return self._send(401, {"error": "token required"})
+            try:
+                app.request_update()
+            except PermissionError as e:
+                return self._send(403, {"error": str(e)})
+            except OSError:
+                return self._send(500, {"error": "Could not start the update on the node."})
+            return self._send(200, app.local_update_state())
 
     return AgentHandler
 
@@ -277,13 +296,15 @@ class App:
             host = (self.host() or {}).get("hostname", "") or host
         return {"target": host, "set": False}
 
-    def latest_version(self) -> str:
+    def latest_version(self, force: bool = False) -> str:
         """Newest published version, asked from GitHub at most every 6 hours ('' if unknown).
+        force (the Check for updates button) asks now, but not more than every 20 seconds.
         UPDATE_CHECK=off skips it."""
         if os.environ.get("UPDATE_CHECK", "on").strip().lower() == "off" or self.cfg.get("demo"):
             return ""
         now = time.time()
-        if self._latest and now - self._latest[0] < (6 * 3600 if self._latest[1] else 900):
+        age = now - self._latest[0] if self._latest else None
+        if age is not None and (age < 20 or (not force and age < (6 * 3600 if self._latest[1] else 900))):
             return self._latest[1]
         try:
             v = self.latest_fetch()
@@ -293,31 +314,54 @@ class App:
         return v
 
     def can_update(self) -> bool:
-        """Only the native Linux install has the root update service behind the button."""
+        """The native Linux install has the root update service behind the button."""
         return (not self.cfg.get("agent_url") and not self.cfg.get("demo")
                 and os.path.exists(self.update_unit))
 
-    def update_info(self) -> dict:
-        latest = self.latest_version()
+    def local_update_state(self) -> dict:
+        """This machine's update service: can it run, is a request waiting, its last result."""
         status = None
         try:
             with open(os.path.join(self.update_dir, "status.json")) as f:
                 status = json.load(f)
         except (OSError, ValueError):
             pass
-        pending = os.path.exists(os.path.join(self.cfg["data_dir"], "update-request"))
+        return {"can_update": self.can_update(),
+                "pending": os.path.exists(os.path.join(self.cfg.get("data_dir", ""), "update-request")),
+                "status": status if isinstance(status, dict) else None}
+
+    def update_info(self, force: bool = False) -> dict:
+        latest = self.latest_version(force)
         remote = None
+        state = self.local_update_state()
         if self.cfg.get("agent_url"):
-            remote = (self._remote() or {}).get("version")
+            # Pi Desktop side: the button updates the Linux node through its agent (0.3.3+).
+            r = self._remote() or {}
+            remote = r.get("version")
+            u = r.get("update") if isinstance(r.get("update"), dict) else {}
+            state = {"can_update": bool(u.get("can_update")), "pending": bool(u.get("pending")),
+                     "status": u.get("status") if isinstance(u.get("status"), dict) else None}
         return {"version": VERSION, "latest": latest,
                 "newer": bool(latest) and version_tuple(latest) > version_tuple(VERSION),
                 "agent_version": remote,
                 "agent_newer": bool(latest and remote) and version_tuple(latest) > version_tuple(str(remote)),
-                "can_update": self.can_update(), "pending": pending,
-                "status": status if isinstance(status, dict) else None,
-                "mode": self.mode()}
+                **state, "mode": self.mode()}
 
     def request_update(self) -> dict:
+        if self.cfg.get("agent_url"):
+            try:
+                self.agent_fetch(self.cfg["agent_url"] + "/api/agent/update",
+                                 self.cfg.get("remote_token", ""), self.cfg.get("timeout", 4), "POST")
+            except (OSError, ValueError, http.client.HTTPException) as e:
+                code = getattr(e, "code", None)
+                raise PermissionError(
+                    "The Linux node agent is older than 0.3.3 and can't update itself yet. "
+                    "Run once on the node: sudo node-doctor update" if code == 404 else
+                    "The agent refused the token." if code == 401 else
+                    "The Linux node has no update service (Docker install?). Update it there." if code == 403 else
+                    f"Could not reach the Linux node agent ({type(e).__name__}).") from e
+            self._remote_cache = None
+            return self.update_info()
         if not self.can_update():
             raise PermissionError("Updates from the dashboard work on the Linux install only.")
         p = os.path.join(self.cfg["data_dir"], "update-request")
@@ -331,7 +375,8 @@ class App:
 
     def agent_payload(self) -> dict:
         return {"version": VERSION, "host": system.host_stats(),
-                "facts": public_facts(system.load_facts(self.cfg.get("facts_file", "")))}
+                "facts": public_facts(system.load_facts(self.cfg.get("facts_file", ""))),
+                "update": self.local_update_state()}
 
     def check_once(self) -> dict:
         extra = system.system_checks(self.facts(), disk_warn=self.cfg.get("disk_warn", 85.0),
@@ -418,7 +463,7 @@ def make_handler(app: App):
             if path == "/api/settings":
                 return self._json(app.settings_view())
             if path == "/api/update":
-                return self._json(app.update_info())
+                return self._json(app.update_info(force="check=1" in self.path.partition("?")[2]))
             if path == "/api/history":
                 return self._json({"samples": app.store.history()})
             if path == "/healthz":

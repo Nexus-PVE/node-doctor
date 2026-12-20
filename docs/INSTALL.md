@@ -105,8 +105,10 @@ history archive, but not the computer's disk, memory or the node's container. Th
 
 ## Update
 
-On the Linux dashboard: **Settings › Software update › Update now**. It starts within a minute and
-the page reloads when it is done. To stay current without thinking about it, set **Automatic
+**Settings › Software update › Check for updates** asks GitHub right away. If a newer version is
+published, an **Update now** button appears: press it and the Linux node installs it within a
+minute; the page reloads when it is done. This works on the Linux dashboard and from the Pi
+Desktop app connected to the node (node 0.3.3 or newer). Settings and the agent token are kept. To stay current without thinking about it, set **Automatic
 updates** to On: the node checks once a day and installs only a newer published version.
 
 Or on the node:

@@ -32,5 +32,9 @@ Only the latest release gets fixes.
 - Terminal: the dashboard only shows an `ssh` command and an `ssh://` link for your own terminal.
   It has no shell, holds no SSH key and runs no commands. The SSH login setting rejects options and
   spaces, so a saved value can't smuggle `-o` flags into the command.
-- Agent: separate listener serving one path, bearer token of at least 24 characters, compared in
-  constant time. Plain HTTP on the LAN: keep it firewalled to your own PC.
+- Agent: separate listener with two paths, bearer token of at least 24 characters, compared in
+  constant time. `GET /api/agent/facts` is read-only. `POST /api/agent/update` (0.3.3+) leaves the
+  same empty request file as Update now, so the Pi Desktop app can update the node. It takes no
+  version, URL or command: the root service installs only a newer release from the project's
+  GitHub main branch. So the token can read facts and trigger that update, nothing else. Plain
+  HTTP on the LAN: keep it firewalled to your own PC and keep the token private.
