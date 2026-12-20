@@ -566,7 +566,7 @@ async function openOutside(ev) {
   try { await navigator.clipboard.writeText(a.href); copied = true; } catch (e) { copied = false; }
   note.replaceChildren(
     document.createTextNode(w ? "Opened in your browser. If nothing appeared, " : "This window cannot open your browser. "),
-    document.createTextNode(copied ? "the link is copied: paste it into your browser's address bar. " : "copy this link into your browser: "),
+    document.createTextNode((w ? "the" : "The") + (copied ? " link is copied: paste it into your browser's address bar. " : " link could not be copied. Copy it by hand: ")),
     el("code", {}, short));
   note.hidden = false;
 }

@@ -311,7 +311,7 @@ h3.sub { font-size: 0.95rem; color: var(--accent); margin: 14px 0 6px; font-weig
 .netkv dd.fail { color: var(--fail); }
 
 /* feedback dialog */
-.fbreport { max-height: 220px; white-space: pre-wrap; }
+.fbreport { max-height: min(36vh, 260px); white-space: pre-wrap; padding-bottom: 12px; }
 .fbactions { margin-top: 10px; flex-wrap: wrap; }
 .fbnote { margin-top: 8px; color: var(--warn); overflow-wrap: anywhere; }
 .fbnote code { color: var(--text); user-select: all; }

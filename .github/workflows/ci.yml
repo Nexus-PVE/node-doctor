@@ -25,6 +25,33 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover -s tests -v
 
+  # The real installer, run inside a systemd container of each Linux system: install,
+  # dashboard answers, reinstall keeps settings, uninstall leaves nothing behind.
+  install:
+    needs: test
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - "debian:11"
+          - "debian:12"
+          - "debian:13"
+          - "ubuntu:20.04"
+          - "ubuntu:22.04"
+          - "ubuntu:24.04"
+          - "rockylinux:9"
+          - "fedora:latest"
+          - "archlinux:latest"
+          - "opensuse/tumbleweed"
+        include:
+          - image: "debian:12"
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test on ${{ matrix.image }}
+        run: sh tests/install/run.sh "${{ matrix.image }}"
+
   image:
     needs: test
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
