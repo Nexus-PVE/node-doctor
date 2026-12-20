@@ -51,6 +51,9 @@ def facts(now: float) -> dict:
                   {"path": "/var/lib/docker/volumes/mainnet", "total": 512e9, "free": 201e9, "used_pct": 60.7}],
         "clock": {"synced": True, "ntp": True},
         "firewall": {"tool": "ufw", "active": True, "node_ports_allowed": True},
+        "core": {"at": now - 95, "state": "Synced!", "peers_in": 18, "peers_out": 7, "pending": 4,
+                 "versions": [["v28.0.1", 23], ["v28.0.0", 2]], "longest_s": 367200, "latency_ms": 184,
+                 "quorum": {"agree": 3, "missing": 0, "disagree": 0, "delayed": 0, "fail_at": 2}},
         "pinode": {"at": now - 140, "peers_in": 18, "peers_out": 7, "pending_in": 0, "pending_out": 4,
                    "text": PINODE_SAMPLE.format(ledger=_ledger(now - 140))},
     }

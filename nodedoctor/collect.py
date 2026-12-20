@@ -115,6 +115,69 @@ def pinode_facts(prev: dict | None, now: float, which=shutil.which, runner=None)
     return out
 
 
+CORE_ADMIN = "http://127.0.0.1:11626"      # stellar-core's admin port, inside the container only
+CORE_EVERY = 300
+VER_RE = re.compile(r"v?\d+\.\d+\.\d+")
+
+
+def _peer_list(v) -> list:
+    return [p for p in v if isinstance(p, dict)] if isinstance(v, list) else []
+
+
+def summarise_core(info: dict, peers: dict) -> dict:
+    """Numbers only. Peer addresses and node ids are counted and dropped, never kept."""
+    out: dict = {}
+    i = info.get("info") if isinstance(info.get("info"), dict) else {}
+    if isinstance(i.get("state"), str):
+        out["state"] = i["state"][:40]
+    q = (i.get("quorum") or {}).get("qset") if isinstance(i.get("quorum"), dict) else None
+    if isinstance(q, dict):
+        out["quorum"] = {k: q[k] for k in ("agree", "missing", "disagree", "delayed", "fail_at")
+                         if isinstance(q.get(k), int) and not isinstance(q.get(k), bool)}
+    ap = peers.get("authenticated_peers") if isinstance(peers.get("authenticated_peers"), dict) else {}
+    pp = peers.get("pending_peers") if isinstance(peers.get("pending_peers"), dict) else {}
+    inb, outb = _peer_list(ap.get("inbound")), _peer_list(ap.get("outbound"))
+    out["peers_in"], out["peers_out"] = len(inb), len(outb)
+    out["pending"] = len(_peer_list(pp.get("inbound"))) + len(_peer_list(pp.get("outbound")))
+    vers: dict = {}
+    longest, lat = 0, []
+    for p in inb + outb:
+        m = VER_RE.search(str(p.get("ver", "")))
+        v = ("v" + m.group(0).lstrip("v")) if m else "other"
+        vers[v] = vers.get(v, 0) + 1
+        if isinstance(p.get("elapsed"), (int, float)) and not isinstance(p.get("elapsed"), bool):
+            longest = max(longest, int(p["elapsed"]))
+        if isinstance(p.get("latency"), (int, float)) and not isinstance(p.get("latency"), bool):
+            lat.append(float(p["latency"]))
+    top = sorted(vers.items(), key=lambda kv: (-kv[1], kv[0]))
+    out["versions"] = [[v, n] for v, n in top[:4]]
+    if len(top) > 4:
+        out["versions"].append(["other", sum(n for _, n in top[4:])])
+    if longest:
+        out["longest_s"] = longest
+    if lat:
+        lat.sort()
+        out["latency_ms"] = round(lat[len(lat) // 2])
+    return out
+
+
+def core_facts(runner: "Runner", cname: str, prev: dict | None, now: float) -> dict | None:
+    """Peer details from stellar-core's admin port, read from inside the node's own container
+    so the port never has to be opened. Only GET /info and /peers. CORE_PEERS=off disables."""
+    if not cname or os.environ.get("CORE_PEERS", "on").strip().lower() == "off":
+        return None
+    if prev and isinstance(prev.get("at"), (int, float)) and now - prev["at"] < CORE_EVERY:
+        return prev
+    try:
+        got = [json.loads(runner(["docker", "exec", cname, "curl", "-s", "-m", "3", f"{CORE_ADMIN}/{path}"]))
+               for path in ("info", "peers")]
+        if not all(isinstance(g, dict) for g in got):
+            raise ValueError("bad reply")
+        return {"at": now, **summarise_core(*got)}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"at": now, "error": "The node did not answer on its local admin port."}
+
+
 def run(argv: list[str], timeout: float = 10.0) -> str:
     """Run a fixed argv (never a shell). Returns stdout, or raises OSError."""
     try:
@@ -267,6 +330,10 @@ def collect(runner: Runner = run, container: str = "", now: float | None = None,
         "clock": clock_facts(runner),
         "firewall": firewall_facts(runner),
     }
+    if c.get("state") == "running":
+        core = core_facts(runner, c.get("name", ""), (prev or {}).get("core"), t)
+        if core:
+            out["core"] = core
     pn = pinode((prev or {}).get("pinode"), t) if pinode else None
     if pn:
         out["pinode"] = pn

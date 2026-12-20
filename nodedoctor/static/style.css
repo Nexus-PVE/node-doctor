@@ -233,6 +233,8 @@ dialog[data-mode="container"] .only-native:not(.only-container) { display: none;
 
 /* terminal dialog */
 #terminal { width: min(760px, calc(100vw - 24px)); }
+.corekv { margin: 0 0 10px; }
+.corekv dd { white-space: normal; }
 .sshrow { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
 .cmd { flex: 1 1 18ch; min-width: 0; background: #0b1117; border: 1px solid var(--line); border-radius: 3px;
   padding: 7px 10px; overflow-x: auto; white-space: nowrap; color: var(--ok); }
