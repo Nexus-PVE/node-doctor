@@ -248,6 +248,7 @@ class App:
         self._pub_cache: dict = {}
         self._nodes_cache: tuple[float, list] | None = None
         self._maint: float | None = None   # maintenance mode end (inf = until ended), read lazily
+        self._grafana: tuple[float, str | None] = (0.0, None)  # (when looked, host Grafana answered on)
         self.latest_fetch = fetch_latest
         self.update_dir = UPDATE_DIR
         self.update_unit = UPDATE_UNIT
@@ -390,6 +391,8 @@ class App:
         # Same base on both sides, so only the user's own change can move the target.
         old = load_config({**os.environ, **before}, resolve=True)
         moved = any(old.get(k) != fresh.get(k) for k in ("peer_host", "agent_url", "horizon_url"))
+        if old.get("peer_host") != fresh.get("peer_host") or old.get("grafana_url") != fresh.get("grafana_url"):
+            self._grafana = (0.0, None)
         for k in self.LIVE_KEYS:
             self.cfg[k] = fresh[k]
         self.alerter = self._make_alerter()
@@ -412,6 +415,37 @@ class App:
         if host in ("127.0.0.1", "localhost", "::1", ""):
             host = (self.host() or {}).get("hostname", "") or host
         return {"target": host, "set": False}
+
+    LOOPBACK = ("127.0.0.1", "localhost", "::1", "")
+    GRAFANA_PORT = 3000
+    GRAFANA_EVERY = 60
+
+    def grafana_look(self, now: float | None = None) -> None:
+        """With no Grafana link set, look for Grafana on port 3000 of the node address once a
+        minute, so the Grafana button appears by itself when the stack from grafana/stack runs."""
+        now = time.time() if now is None else now
+        if self.cfg.get("grafana_url") or self.cfg.get("demo") or now - self._grafana[0] < self.GRAFANA_EVERY:
+            return
+        host = self.cfg.get("peer_host", "")
+        target = "127.0.0.1" if host in self.LOOPBACK else host
+        try:
+            found = bool(self.probe(target, self.GRAFANA_PORT, 2))
+        except Exception:
+            found = False
+        # A loopback node address means this page runs on the node itself: the browser then
+        # reaches Grafana on the same host name it used for this page ("" tells the page that).
+        self._grafana = (now, ("" if host in self.LOOPBACK else host) if found else None)
+
+    def grafana(self) -> dict:
+        url = self.cfg.get("grafana_url", "")
+        if url:
+            return {"url": url, "auto": False}
+        host = self._grafana[1]
+        if host is None:
+            return {"url": "", "auto": True, "port": self.GRAFANA_PORT}
+        h = f"[{host}]" if ":" in host else host
+        return {"url": f"http://{h}:{self.GRAFANA_PORT}" if host else "", "auto": True,
+                "port": self.GRAFANA_PORT, "same_host": host == ""}
 
     def latest_version(self, force: bool = False) -> str:
         """Newest published version, asked from GitHub at most every 6 hours ('' if unknown).
@@ -599,6 +633,7 @@ class App:
             self.alerter.observe(report)
         self._protocol_watch(prev, report)
         self.maybe_weekly()
+        self.grafana_look()
         return report
 
     def _fetch_checks(self, url: str, timeout: float):
@@ -638,7 +673,7 @@ class App:
                 "ssh": self.ssh_target(),
                 "theme": self.cfg.get("theme", "default"),
                 "maintenance": self.maintenance(),
-                "grafana_url": self.cfg.get("grafana_url", ""),
+                "grafana": self.grafana(),
                 "mode": self.mode(),
                 "platform": system.platform_info(),
                 "demo": bool(self.cfg.get("demo")),
