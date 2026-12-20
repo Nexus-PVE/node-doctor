@@ -73,6 +73,7 @@ Manage it afterwards with one command:
 
 ```sh
 node-doctor status                     # running? version? where to open it
+sudo node-doctor report                # text to paste into a problem report (no token, addresses masked)
 sudo node-doctor update                # download the latest release and reinstall (settings and agent token kept)
 sudo node-doctor update FILE.tar.gz    # same, from a release file you downloaded
 node-doctor update --check             # is a newer version published?
@@ -131,7 +132,8 @@ commands for you and holds no SSH key. Set the login (`you@192.168.1.20` or an a
 Press **Feedback** (key `f`) to report a problem or suggest an idea. The app shows a short report
 (versions and check results, addresses masked, no tokens) and opens the project's GitHub issue
 form in your own browser with it filled in. Node Doctor sends nothing by itself and has no
-usage tracking. If the installer fails before the dashboard opens, use the
+usage tracking. If the dashboard never opens, run `sudo node-doctor report` on the node and paste
+its text into the
 [install problem form](https://github.com/Nexus-PVE/node-doctor/issues/new?template=install-problem.yml).
 
 ### Network view
@@ -160,6 +162,11 @@ yum, pacman or zypper): Debian 11+, Ubuntu 20.04+, Raspberry Pi OS, Fedora, RHEL
 Arch, openSUSE. Docker from the distro, Docker's own repo or the Ubuntu snap. Firewall facts and
 `--allow-from` understand ufw and firewalld. Not supported natively: non-systemd systems such as
 Unraid and Alpine; use the Docker image there.
+
+Every change is install-tested automatically (install, dashboard answers, reinstall, uninstall) on
+Debian 12 and 13, Ubuntu 22.04 and 24.04, Rocky Linux 9, Fedora, Arch and openSUSE Tumbleweed,
+plus Debian 12 and Ubuntu 24.04 on arm64. The unit tests also run on Python 3.8. Other systems in the list above should work but are not in
+that test; if yours fails, please tell us with the install problem form.
 
 ## What it checks
 

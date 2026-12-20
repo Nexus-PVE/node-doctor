@@ -8,7 +8,7 @@
 #                                           same, and allow that PC through ufw (if ufw is active)
 #   sudo ./linux/install.sh --uninstall [--purge]
 #                                           remove units, code and user (--purge also /etc/node-doctor)
-# After install, manage it with the node-doctor command (status, update, uninstall, token).
+# After install, manage it with the node-doctor command (status, update, uninstall, token, report).
 #
 # Creates: user node-doctor, /opt/node-doctor, /var/lib/node-doctor, /etc/node-doctor/node-doctor.env,
 # node-doctor.service (unprivileged) and node-doctor-collect.timer (root, read-only helper).
@@ -20,6 +20,7 @@ UNITS="node-doctor.service node-doctor-collect.service node-doctor-collect.timer
 
 die() {
   echo "error: $*" >&2
+  [ -x /usr/local/bin/node-doctor ] && echo "For a problem report to paste, run: sudo node-doctor report" >&2
   echo "If this keeps failing, tell us: https://github.com/Nexus-PVE/node-doctor/issues/new?template=install-problem.yml" >&2
   exit 1
 }
@@ -144,7 +145,7 @@ if [ "$AGENT" = 1 ]; then
     echo "No active ufw or firewalld found: port $APORT is reachable from your LAN (nothing to open)."
   fi
   LANIP=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)
-  [ -n "$LANIP" ] || LANIP=$(hostname -I 2>/dev/null | awk '{print $1}')
+  [ -n "$LANIP" ] || LANIP=$(hostname -I 2>/dev/null | cut -d' ' -f1)
   echo ""
   echo "In the Linux Node Doctor app in Pi Desktop, click 'Connect to your Linux node' (or Settings) and enter:"
   echo "  Node address:     ${LANIP:-<this machine IP>}"
@@ -160,12 +161,12 @@ fi
 # Clash checks: another program on our port, or an older Node Doctor container.
 WANT=$(sed -n 's/^PORT=//p' "$ENV"); WANT=${WANT:-18431}
 if ! systemctl is-active --quiet node-doctor.service 2>/dev/null && command -v ss >/dev/null \
-   && ss -ltnH 2>/dev/null | awk '{print $4}' | grep -q ":$WANT\$"; then
+   && ss -ltnH 2>/dev/null | grep -Eq "[:.]$WANT[[:space:]]"; then
   echo "warning: port $WANT is already in use by another program (see: sudo ss -ltnp | grep $WANT)."
   echo "         Stop it, or set another PORT in $ENV and run: sudo systemctl restart node-doctor"
 fi
 if command -v docker >/dev/null; then
-  OLD=$(docker ps -a --format '{{.Names}} {{.Image}}' 2>/dev/null | awk '$2 ~ /node-doctor/ {print $1}' | tr '\n' ' ')
+  OLD=$(docker ps -a --format '{{.Names}} {{.Image}}' 2>/dev/null | sed -n 's/^\([^ ]*\) .*node-doctor.*/\1/p' | tr '\n' ' ')
   if [ -n "$OLD" ]; then
     echo "note: an older Node Doctor container is on this machine: $OLD"
     echo "      You only need one copy. Remove it with: sudo docker rm -f $OLD"
@@ -189,5 +190,15 @@ systemctl enable --now node-doctor-update.path node-doctor-update.timer >/dev/nu
   || echo "warning: could not enable the update units; use sudo node-doctor update"
 
 PORT=$(sed -n 's/^PORT=//p' "$ENV"); BIND=$(sed -n 's/^BIND=//p' "$ENV")
+# Prove it: the service must stay up and the dashboard must answer before we say "running".
+case "${BIND:-127.0.0.1}" in 0.0.0.0|"") PROBE=127.0.0.1 ;; *) PROBE=$BIND ;; esac
+UP=0; n=0
+while [ "$n" -lt 15 ]; do
+  if python3 -c 'import sys, urllib.request; urllib.request.urlopen("http://%s:%s/api/status" % (sys.argv[1], sys.argv[2]), timeout=3)' \
+       "$PROBE" "${PORT:-18431}" 2>/dev/null; then UP=1; break; fi
+  n=$((n + 1)); sleep 1
+done
+[ "$UP" = 1 ] || die "Node Doctor was installed but the dashboard does not answer on port ${PORT:-18431}.
+See why with: sudo journalctl -u node-doctor -n 30"
 echo "Node Doctor is running: http://${BIND:-127.0.0.1}:${PORT:-18431}"
-echo "Manage it with: node-doctor status | sudo node-doctor update | sudo node-doctor uninstall [--purge]"
+echo "Manage it with: node-doctor status | sudo node-doctor update | sudo node-doctor uninstall [--purge] | sudo node-doctor report"

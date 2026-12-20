@@ -6,6 +6,7 @@
 #   sudo node-doctor uninstall [--purge]   remove it (--purge also deletes /etc/node-doctor)
 #   node-doctor status                 is it running, which version, where to open it
 #   sudo node-doctor token [--new]     print the agent token, or replace it with a new one
+#   sudo node-doctor report            text to paste into a problem report (no token, no addresses)
 set -eu
 cd / # the shell's folder may have been deleted (e.g. an old unpacked release)
 ENV=/etc/node-doctor/node-doctor.env
@@ -105,5 +106,51 @@ case "${1:-help}" in
     sed -n 's/^AGENT_TOKEN=//p' "$ENV"
     echo "(Keep it private: paste it only into the app's Settings, never into chats or screenshots.)" >&2
     ;;
-  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' ;;
+  report)
+    # Everything a helper needs to see why an install does not work. The agent token,
+    # webhook link and node address are never read; addresses and long ids in log lines are masked.
+    mask() { sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/[address]/g; s/[A-Za-z0-9_-]{24,}/[hidden]/g'; }
+    {
+      echo "Linux Node Doctor report ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+      echo "version: $(version)"
+      echo "system: $( (. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-unknown}") || echo unknown), kernel $(uname -r), $(uname -m)"
+      echo "python: $(python3 -V 2>&1), systemd: $(systemctl --version 2>/dev/null | head -n1 || echo none)"
+      echo "docker: $(command -v docker >/dev/null && echo found || echo not found)"
+      for u in node-doctor.service node-doctor-collect.timer node-doctor-collect.service node-doctor-update.path node-doctor-update.timer; do
+        printf '%s: %s' "$u" "$(systemctl is-active "$u" 2>/dev/null || true)"
+        case "$u" in *.service) printf ' (last result: %s)' "$(systemctl show -p Result --value "$u" 2>/dev/null || echo unknown)" ;; esac
+        echo
+      done
+      PORT=18431; BIND=127.0.0.1
+      if [ -r "$ENV" ]; then
+        PORT=$(sed -n 's/^PORT=//p' "$ENV" | grep -E '^[0-9]+$' || echo 18431)
+        BIND=$(sed -n 's/^BIND=//p' "$ENV" | grep . || echo 127.0.0.1)
+        grep -q '^AGENT_TOKEN=..*' "$ENV" && echo "agent: on" || echo "agent: off"
+      elif [ -e "$ENV" ]; then echo "settings file: present (run with sudo to read it)"
+      else echo "settings file: missing ($ENV)"
+      fi
+      case "$BIND" in 127.0.0.1|localhost) echo "dashboard: port $PORT, this machine only"; HOST=127.0.0.1 ;; 0.0.0.0) echo "dashboard: port $PORT, open to the network"; HOST=127.0.0.1 ;; *) echo "dashboard: port $PORT, bound to one network address"; HOST=$BIND ;; esac
+      python3 - "$HOST" "$PORT" <<'PY' || true
+import json, sys, urllib.request
+try:
+    with urllib.request.urlopen("http://%s:%s/api/status" % (sys.argv[1], sys.argv[2]), timeout=5) as r:
+        print("dashboard answer: version %s" % json.load(r).get("version", "?"))
+except Exception as e:
+    print("dashboard answer: none (%s)" % type(e).__name__)
+PY
+      F=/var/lib/node-doctor/facts/facts.json
+      if [ -f "$F" ]; then echo "helper facts: written $(( $(date +%s) - $(stat -c %Y "$F") )) s ago"; else echo "helper facts: no file yet"; fi
+      if [ "$(id -u)" = 0 ]; then
+        for u in node-doctor.service node-doctor-collect.service; do
+          echo "--- last log lines: $u"
+          journalctl -u "$u" -n 15 --no-pager -o cat 2>/dev/null | mask || echo "(no journal)"
+        done
+      else
+        echo "(run with sudo to include the last log lines)"
+      fi
+    }
+    echo "" >&2
+    echo "Paste the text above into: https://github.com/Nexus-PVE/node-doctor/issues/new?template=install-problem.yml" >&2
+    ;;
+  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

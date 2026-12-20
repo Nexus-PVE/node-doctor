@@ -34,6 +34,6 @@ body:
   - type: textarea
     id: report
     attributes:
-      label: App report (optional)
-      description: If the dashboard opens, press Feedback and paste the report here.
+      label: Report (optional, very helpful)
+      description: Run `sudo node-doctor report` on the node and paste its text. If the dashboard opens, the Feedback report works too.
       render: text

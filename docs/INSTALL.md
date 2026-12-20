@@ -145,5 +145,9 @@ In Pi Desktop, uninstall the app from its page.
 | Port 18431 already in use | The installer names it. Stop that program, or set another `PORT` in `/etc/node-doctor/node-doctor.env` and `sudo systemctl restart node-doctor`. |
 | You see an old-looking page | You are looking at another copy (check the top bar label and version). |
 
-Still stuck? Open an issue on GitHub with the output of `node-doctor status` (it contains no
-secrets; never post your agent token).
+| "the dashboard does not answer" at the end of the install | Run `sudo node-doctor report` and send us its text (below). |
+
+Still stuck? Run `sudo node-doctor report` on the node and paste its text into the
+[install problem form](https://github.com/Nexus-PVE/node-doctor/issues/new?template=install-problem.yml).
+The report holds versions, service states and the last log lines; it never contains your agent
+token, and addresses are masked.
