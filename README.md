@@ -136,6 +136,15 @@ saved. **Weekly summary** (off by default) sends the last 7 days on Monday from 
 machine's time: uptime, how much of the week was monitored, problems with your node and the
 longest one, and Pi network pauses that were not your node's fault.
 
+### Protocol upgrade warnings
+
+Linux Node Doctor compares three numbers it reads itself: the protocol the Pi network runs (public
+Pi API), the protocol your node runs and the highest it supports (your node's Horizon). The ledger
+panel shows **upgrade: ready** when your node can follow the network, and the Node API check fails
+with **UPDATE NODE** when it can't. When the network moves to a new protocol, the alert link gets
+one message: informational if your node supports it, urgent if it does not. It does not predict
+upgrades before they happen: there is no official source for that it can check.
+
 ## Themes
 
 **Settings › Theme** switches colours and font: Default (dark teal), Dracula, Gruvbox, Nord, Green

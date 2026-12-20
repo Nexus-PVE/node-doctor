@@ -65,10 +65,16 @@ P.append({"id":nid(),"type":"bargauge","title":"Disk used","datasource":DS,"grid
     "targets":[tgt(f"max by (path) (node_doctor_disk_used_percent{SEL})","{{path}}",instant=True)],
     "options":{"orientation":"horizontal","displayMode":"gradient","showUnfilled":True,"valueMode":"color","text":{"titleSize":13,"valueSize":18},"minVizHeight":16,"maxVizHeight":28,"reduceOptions":{"calcs":["lastNotNull"],"fields":"","values":False}},
     "fieldConfig":{"defaults":{"unit":"percent","min":0,"max":100,"color":{"mode":"thresholds"},"thresholds":{"mode":"absolute","steps":[{"color":G,"value":None},{"color":Y,"value":85},{"color":R,"value":95}]}},"overrides":[]}})
-P.append(stat("Container restarts",f"max(node_doctor_container_restarts{SEL})",0,40,w=6,thresholds=[{"color":G,"value":None},{"color":Y,"value":1},{"color":R,"value":5}],color_mode="value"))
-P.append(stat("History publish failures",f"max(node_doctor_history_publish_failures{SEL})",6,40,w=6,thresholds=[{"color":G,"value":None},{"color":R,"value":1}],color_mode="value"))
-P.append(stat("Protocol upgrade scheduled",f"max(node_doctor_upgrade_pending{SEL})",12,40,w=6,mappings=[{"type":"value","options":{"0":{"text":"none"},"1":{"text":"YES"}}}],thresholds=[{"color":G,"value":None},{"color":B,"value":1}],color_mode="value"))
-P.append(stat("Last check",f"time() - max(node_doctor_last_check_timestamp_seconds{SEL})",18,40,w=6,unit="s",thresholds=[{"color":G,"value":None},{"color":Y,"value":600},{"color":R,"value":1800}],desc="Seconds since Node Doctor last checked. Large = Node Doctor itself stopped.",color_mode="value"))
+P.append(stat("Container restarts",f"max(node_doctor_container_restarts{SEL})",0,40,w=5,thresholds=[{"color":G,"value":None},{"color":Y,"value":1},{"color":R,"value":5}],color_mode="value"))
+P.append(stat("History publish failures",f"max(node_doctor_history_publish_failures{SEL})",5,40,w=5,thresholds=[{"color":G,"value":None},{"color":R,"value":1}],color_mode="value"))
+P.append(stat("Protocol upgrade",
+    f'min(node_doctor_protocol{{instance=~"$instance",source="node_supported"}}) - max(node_doctor_protocol{{instance=~"$instance",source="network"}})',10,40,w=5,
+    desc="READY when every node supports the protocol the Pi network runs. UPDATE NODE means a node can't follow the network.",
+    mappings=[{"type":"range","options":{"from":0,"to":1000,"result":{"text":"READY","color":G}}},{"type":"range","options":{"from":-1000,"to":-0.5,"result":{"text":"UPDATE NODE","color":R}}}],
+    thresholds=[{"color":R,"value":None},{"color":G,"value":0}]))
+P.append(stat("Upgrade vote",f"max(node_doctor_upgrade_pending{SEL})",15,40,w=4,mappings=[{"type":"value","options":{"0":{"text":"none"},"1":{"text":"YES"}}}],thresholds=[{"color":G,"value":None},{"color":B,"value":1}],color_mode="value",
+    desc="This node itself has a protocol upgrade vote armed. Usually none on a non-validator node."))
+P.append(stat("Last check",f"time() - max(node_doctor_last_check_timestamp_seconds{SEL})",19,40,w=5,unit="s",thresholds=[{"color":G,"value":None},{"color":Y,"value":600},{"color":R,"value":1800}],desc="Seconds since Node Doctor last checked. Large = Node Doctor itself stopped.",color_mode="value"))
 dash={"title":"Linux Node Doctor","uid":"linux-node-doctor","description":"Pi Node health from Linux Node Doctor's /metrics. Read-only.","tags":["pi-node","linux-node-doctor"],
  "timezone":"browser","schemaVersion":39,"version":1,"refresh":"30s","time":{"from":"now-24h","to":"now"},"editable":True,"graphTooltip":1,
  "links":[{"title":"Linux Node Doctor","url":"https://github.com/Nexus-PVE/node-doctor","type":"link","targetBlank":True,"icon":"external link"}],

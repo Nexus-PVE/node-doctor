@@ -263,6 +263,15 @@ class App:
             return {"ok": True, "message": "Sent. Check your phone."}
         return {"ok": False, "message": "Could not send. Check the link (Telegram needs ?chat_id=...) and this machine's internet access."}
 
+    def _protocol_watch(self, prev: dict | None, report: dict) -> str | None:
+        """One message when the network's protocol version goes up between two checks."""
+        old = ((prev or {}).get("info") or {}).get("network_protocol")
+        info = report.get("info") or {}
+        new = info.get("network_protocol")
+        if isinstance(old, int) and isinstance(new, int) and new > old:
+            return self.alerter.protocol_change(old, new, info.get("supported_protocol"))
+        return None
+
     def maybe_weekly(self, now: float | None = None) -> bool:
         """Send the weekly summary once, on Monday from 09:00 (this machine's local time)."""
         if not (self.cfg.get("weekly") and self.cfg.get("alert_url")):
@@ -524,6 +533,7 @@ class App:
             self.store.add(report)
             self._stored = (t, lvl)
         self.alerter.observe(report)
+        self._protocol_watch(prev, report)
         self.maybe_weekly()
         return report
 

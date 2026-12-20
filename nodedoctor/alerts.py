@@ -128,6 +128,19 @@ class Alerter:
                 return text
         return None
 
+    def protocol_change(self, old: int, new: int, supported: int | None) -> str | None:
+        """The Pi network moved to a new protocol version (seen in two checks in a row)."""
+        if not self.url or new <= old:
+            return None
+        if supported is not None and supported < new:
+            text = (f"The Pi network moved from protocol {old} to {new}, but this node supports only up to "
+                    f"{supported}. Update the node now or it drops off the network. ({APP})")
+            self.sender(self.url, self._title("must update for protocol " + str(new)), text, "problem")
+        else:
+            text = f"The Pi network moved from protocol {old} to {new}. This node supports it. ({APP})"
+            self.sender(self.url, self._title(f"network now on protocol {new}"), text, "info")
+        return text
+
     def test(self) -> bool:
         return bool(self.url) and self.sender(self.url, self._title("test alert"),
                                              f"Alerts from {APP} reach this channel.", "info")

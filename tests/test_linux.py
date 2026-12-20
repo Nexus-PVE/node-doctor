@@ -1117,3 +1117,37 @@ class WeeklySummaryTest(unittest.TestCase):
         out = settings.validate({"ALERT_WEBHOOK_URL": "https://api.telegram.org/bot1:A/sendMessage?chat_id=5",
                                  "WEEKLY_SUMMARY": "on"}, {})
         self.assertEqual(out["WEEKLY_SUMMARY"], "on")
+
+
+class ProtocolWatchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", port_scan=False, data_dir=self.tmp.name,
+                   alert_url="https://ntfy.sh/t", node_name="N")
+        self.app = server.App(cfg, Store(str(Path(self.tmp.name) / "p.db")), fake_fetch(), up)
+        self.sent = []
+        self.app.alerter.sender = lambda u, title, text, level: self.sent.append((title, level)) or True
+
+    def rep(self, net, sup):
+        return {"info": {"network_protocol": net, "supported_protocol": sup}}
+
+    def test_alert_once_when_network_moves_up(self):
+        self.assertIsNone(self.app._protocol_watch(self.rep(28, 29), self.rep(28, 29)))
+        self.assertIn("supports it", self.app._protocol_watch(self.rep(28, 29), self.rep(29, 29)))
+        self.assertEqual(self.sent, [("N: network now on protocol 29", "info")])
+
+    def test_problem_when_node_cannot_follow(self):
+        self.assertIn("Update the node now", self.app._protocol_watch(self.rep(28, 28), self.rep(29, 28)))
+        self.assertEqual(self.sent[-1][1], "problem")
+
+    def test_no_alert_without_previous_value(self):
+        self.assertIsNone(self.app._protocol_watch(None, self.rep(29, 29)))
+        self.assertIsNone(self.app._protocol_watch(self.rep(None, 29), self.rep(29, 29)))
+
+    def test_protocol_metrics(self):
+        from nodedoctor import metrics
+        text = metrics.render({"version": "0.7.0", "report": {"info": {"network_protocol": 28, "protocol": 28,
+                                                                        "supported_protocol": 29}}})
+        self.assertIn('node_doctor_protocol{source="network"} 28', text)
+        self.assertIn('node_doctor_protocol{source="node_supported"} 29', text)

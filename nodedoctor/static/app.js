@@ -141,6 +141,10 @@ function renderDetails(r) {
     let v = String(i.protocol);
     if (i.network_protocol !== undefined) v += i.network_protocol === i.protocol ? " (= mainnet)" : ` (mainnet ${i.network_protocol})`;
     rows.push(["protocol", v]);
+    if (i.supported_protocol !== undefined && i.network_protocol !== undefined) {
+      const ok = i.supported_protocol >= i.network_protocol;
+      rows.push(["upgrade", ok ? `ready · supports up to ${i.supported_protocol}` : `UPDATE NODE · supports only ${i.supported_protocol}`, `st ${ok ? "ok" : "fail"}`]);
+    }
   }
   if (i.ingest_lag !== undefined) rows.push(["ingest lag", plural(i.ingest_lag, "ledger")]);
   if (i.core_state) rows.push(["core state", i.core_state]);

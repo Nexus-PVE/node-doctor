@@ -1541,7 +1541,7 @@
       "gridPos": {
         "x": 0,
         "y": 40,
-        "w": 6,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -1608,9 +1608,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 6,
+        "x": 5,
         "y": 40,
-        "w": 6,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -1666,16 +1666,104 @@
     {
       "id": 25,
       "type": "stat",
-      "title": "Protocol upgrade scheduled",
-      "description": "",
+      "title": "Protocol upgrade",
+      "description": "READY when every node supports the protocol the Pi network runs. UPDATE NODE means a node can't follow the network.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 12,
+        "x": 10,
         "y": 40,
-        "w": 6,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "min(node_doctor_protocol{instance=~\"$instance\",source=\"node_supported\"}) - max(node_doctor_protocol{instance=~\"$instance\",source=\"network\"})",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto",
+        "wideLayout": true
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "range",
+              "options": {
+                "from": 0,
+                "to": 1000,
+                "result": {
+                  "text": "READY",
+                  "color": "green"
+                }
+              }
+            },
+            {
+              "type": "range",
+              "options": {
+                "from": -1000,
+                "to": -0.5,
+                "result": {
+                  "text": "UPDATE NODE",
+                  "color": "red"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 26,
+      "type": "stat",
+      "title": "Upgrade vote",
+      "description": "This node itself has a protocol upgrade vote armed. Usually none on a non-validator node.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 40,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -1741,7 +1829,7 @@
       }
     },
     {
-      "id": 26,
+      "id": 27,
       "type": "stat",
       "title": "Last check",
       "description": "Seconds since Node Doctor last checked. Large = Node Doctor itself stopped.",
@@ -1750,9 +1838,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 18,
+        "x": 19,
         "y": 40,
-        "w": 6,
+        "w": 5,
         "h": 4
       },
       "targets": [
