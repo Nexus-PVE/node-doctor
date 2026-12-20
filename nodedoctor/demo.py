@@ -46,7 +46,7 @@ def facts(now: float) -> dict:
         "container": {"name": "mainnet", "image": "pinetwork/pi-node-docker:organization-mainnet-v1.0-p28.0.1",
                       "state": "running", "restarts": 1, "started_at": "2026-12-17T02:10:00Z",
                       "cpu_pct": 18.4, "mem_pct": 67.9, "mem_usage": "10.6GiB / 15.6GiB",
-                      "errors_10m": 0},
+                      "errors_10m": 0, "peers_in": 21, "peers_out": 7},
         "disks": [{"path": "/", "total": 64e9, "free": 31e9, "used_pct": 51.6},
                   {"path": "/var/lib/docker/volumes/mainnet", "total": 512e9, "free": 201e9, "used_pct": 60.7}],
         "clock": {"synced": True, "ntp": True},

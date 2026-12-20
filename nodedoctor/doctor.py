@@ -48,6 +48,11 @@ RULES = {
                  "Remove unused Docker images: sudo docker image prune  (keeps images in use)",
                  "Consider a larger disk for the node's data folder."],
     },
+    "peers": {
+        "warn": ["Forward TCP ports 31400 to 31409 on your router to the node machine.",
+                 "Allow them in the node's firewall: sudo ufw allow 31400:31409/tcp",
+                 "If your router has a 'full-cone NAT' or similar setting, check it is not rewriting traffic."],
+    },
     "clock": {
         "warn": ["Turn on automatic time: sudo timedatectl set-ntp true",
                  "Check it worked: timedatectl  (look for 'System clock synchronized: yes')"],

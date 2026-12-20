@@ -84,6 +84,32 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(len(d), 1)
         self.assertEqual(d[0]["used_pct"], 60.0)
 
+    def test_peer_connections_from_proc(self):
+        hdr = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid\n"
+        rows = [
+            "0: 0100007F:7A6A 00000000:0000 0A 0",       # listening on 31338: ignored
+            "1: 0A000002:7A6A 05060708:C350 01 0",       # local 31338 (0x7A6A) -> no
+            "2: 0A000002:7AAA 05060708:C350 01 0",       # local 31402 (0x7AAA) -> incoming
+            "3: 0A000002:7AAA 05060709:C351 01 0",       # incoming
+            "4: 0A000002:9C40 0506070A:7AAA 01 0",       # remote 31402 -> outgoing
+            "5: 0A000002:9C41 0506070B:2D69 01 0",       # remote 11625 -> outgoing
+            "6: 0A000002:9C42 0506070C:7AAA 06 0",       # TIME_WAIT: ignored
+            "7: 0A000002:2D6A 0506070D:C352 01 0",       # local 11626 admin: ignored
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(f"{d}/42/net")
+            Path(d, "42/net/tcp").write_text(hdr + "\n".join(rows) + "\n")
+            got = collect.peer_connections(42, proc=d)
+            self.assertEqual(got, {"peers_in": 2, "peers_out": 2})
+            self.assertEqual(collect.peer_connections(43, proc=d), {})
+
+    def test_peers_check(self):
+        c = {x.id: x for x in system.system_checks(facts(container={"name": "m", "state": "running", "peers_in": 0, "peers_out": 7}))}
+        self.assertEqual(c["peers"].status, "warn")
+        c = {x.id: x for x in system.system_checks(facts(container={"name": "m", "state": "running", "peers_in": 21, "peers_out": 7}))}
+        self.assertEqual(c["peers"].status, "ok")
+        self.assertIn("21 incoming", c["peers"].detail)
+
     def test_write_atomic_world_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = os.path.join(tmp, "facts.json")

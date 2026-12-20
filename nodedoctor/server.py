@@ -202,7 +202,7 @@ class App:
         up = self.store.uptime()
         hist = self.store.history()
         span = (hist[-1]["t"] - hist[0]["t"]) if len(hist) > 1 else 0
-        return {"version": VERSION, "report": latest,
+        return {"version": VERSION, "report": latest, "now": time.time(),
                 "uptime_24h": None if up is None else round(up * 100, 1),
                 "monitored_seconds": round(span),
                 "interval": self.cfg["interval"],

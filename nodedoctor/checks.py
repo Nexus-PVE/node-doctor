@@ -227,7 +227,7 @@ def check_sync(local: int | None, public: int | None, local_is_checkpoint: bool)
 def score_checks(checks: list[Check]) -> tuple[int, str]:
     """0-100 score and an overall level. Unknown checks neither help nor hurt."""
     weights = {"sync": 50, "peer": 25, "horizon": 15, "history": 10,
-               "container": 15, "disk": 10, "clock": 5}
+               "container": 15, "disk": 10, "clock": 5, "peers": 10}
     got = total = 0.0
     worst = OK
     for c in checks:

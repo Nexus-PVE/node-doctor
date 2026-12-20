@@ -31,15 +31,33 @@ function dur(sec) {
 }
 const level = (pct, warn, fail) => (pct >= fail ? "fail" : pct >= warn ? "warn" : "ok");
 
+let nextCheck = 0, skew = 0, lastFacts = null, loading = false;
+function setLive(state, text) {
+  const l = $("live");
+  l.dataset.state = state;
+  $("live-text").textContent = text;
+}
+function beat() {
+  const l = $("live");
+  l.classList.remove("beat"); void l.offsetWidth; l.classList.add("beat");
+}
+function tick() {
+  if (loading || $("live").dataset.state === "lost") return;
+  const left = Math.round(nextCheck - (Date.now() / 1000 + skew));
+  setLive("ok", left > 0 ? `live · next check in ${left}s` : "live · checking...");
+}
+
 function renderStatus(s) {
   const r = s.report;
+  lastFacts = s.facts;
   $("version").textContent = `v${s.version}`;
   $("demo").hidden = !s.demo;
   const h = s.host || {};
   $("host").textContent = `host ${h.hostname || (s.mode === "container" ? "pi desktop" : "--")}`;
   $("node").textContent = `node ${r.node || "--"}`;
-  const every = s.interval % 60 === 0 ? `${s.interval / 60} min` : `${s.interval}s`;
-  $("checked").textContent = `checked ${new Date(r.checked_at * 1000).toLocaleTimeString()} · every ${every}`;
+  nextCheck = r.checked_at + s.interval;
+  skew = (s.now || Date.now() / 1000) - Date.now() / 1000;
+  $("checked").textContent = `· last check ${new Date(r.checked_at * 1000).toLocaleTimeString()}`;
 
   $("score").dataset.level = r.level;
   $("score-num").textContent = r.level === "unknown" ? "--" : r.score;
@@ -81,7 +99,9 @@ function renderDetails(r) {
     rows.push(["protocol", v]);
   }
   if (i.ingest_lag !== undefined) rows.push(["ingest lag", plural(i.ingest_lag, "ledger")]);
+  const c = (lastFacts && lastFacts.container) || {};
   if (i.peers_in !== undefined) rows.push(["peers", `${i.peers_in} in · ${i.peers_out} out`]);
+  else if (c.peers_in !== undefined) rows.push(["peers", `${c.peers_in} in · ${c.peers_out} out`]);
   else if (i.peers_authenticated !== undefined) rows.push(["peers", String(i.peers_authenticated)]);
   if (i.core_state) rows.push(["core state", i.core_state]);
   if (i.core_version) rows.push(["core", i.core_version]);
@@ -145,7 +165,11 @@ function renderContainer(s) {
     add("up", dur(age));
   }
   add("restarts", String(c.restarts ?? 0));
-  if (c.cpu_pct !== undefined) add("cpu", `${c.cpu_pct}%`);
+  if (c.peers_in !== undefined) add("peers", `${c.peers_in} in · ${c.peers_out} out`);
+  if (c.cpu_pct !== undefined) {
+    const cores = s.host && s.host.cpus;
+    add("cpu", cores ? `${(c.cpu_pct / 100).toFixed(1)} of ${cores} cores` : `${c.cpu_pct}%`);
+  }
   if (c.mem_usage) add("mem", c.mem_usage);
   if (c.errors_10m !== undefined) add("errors", `${c.errors_10m} in 10 min`);
   if (c.image) add("image", c.image.replace(/^.*\//, ""));
@@ -242,15 +266,26 @@ function renderChart(samples) {
   box.setAttribute("aria-label", `Sync lag over the last 24 hours. Now ${pts[pts.length - 1].lag}, peak ${Math.max(...pts.map((p) => p.lag))} ledgers behind.`);
 }
 
-let lastHistory = [];
+let lastHistory = [], lastChecked = 0;
 async function load() {
+  loading = true;
   try {
-    const [s, h] = await Promise.all([fetch("api/status").then((r) => r.json()), fetch("api/history").then((r) => r.json())]);
+    const ok = (r) => { if (!r.ok) throw new Error(r.status); return r.json(); };
+    const [s, h] = await Promise.all([fetch("api/status").then(ok), fetch("api/history").then(ok)]);
     renderStatus(s);
     lastHistory = h.samples;
     renderHistory(lastHistory);
+    if (s.report.checked_at !== lastChecked) {
+      if (lastChecked) document.querySelectorAll(".panel").forEach((p) => { p.classList.remove("flash"); void p.offsetWidth; p.classList.add("flash"); });
+      lastChecked = s.report.checked_at;
+    }
+    loading = false;
+    if ($("live").dataset.state === "lost") setLive("ok", "live");
+    beat();
+    tick();
   } catch (e) {
-    $("headline").textContent = "Node Doctor could not load its data.";
+    loading = false;
+    setLive("lost", "connection lost · retrying");
   }
 }
 
@@ -258,7 +293,22 @@ async function recheck() {
   const b = $("recheck");
   if (b.disabled) return;
   b.disabled = true;
-  try { await fetch("api/check", { method: "POST" }); await load(); } finally { b.disabled = false; }
+  b.classList.add("spinning");
+  $("recheck-text").textContent = "Checking...";
+  setLive("busy", "checking the node...");
+  try {
+    const r = await fetch("api/check", { method: "POST" });
+    if (!r.ok) throw new Error(r.status);
+    await load();
+    $("recheck-text").textContent = "Updated";
+  } catch (e) {
+    setLive("lost", "check failed · retrying");
+    $("recheck-text").textContent = "Check now";
+  } finally {
+    b.disabled = false;
+    b.classList.remove("spinning");
+    setTimeout(() => { $("recheck-text").textContent = "Check now"; }, 2000);
+  }
 }
 
 async function diagnose() {
@@ -292,4 +342,5 @@ let rt;
 window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => renderChart(lastHistory), 150); });
 
 load();
-setInterval(load, 30000);
+setInterval(load, 10000);   // reads stored results only; the node is checked on the server's interval
+setInterval(tick, 1000);

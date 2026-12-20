@@ -16,7 +16,14 @@
   <span id="node" class="dim">node --</span>
   <span id="demo" class="tag warn" hidden>DEMO DATA</span>
   <span class="grow"></span>
-  <span id="checked" class="dim" aria-live="polite">checking...</span>
+  <span id="live" class="live" data-state="wait">
+    <i class="dot" aria-hidden="true"></i><span id="live-text">connecting...</span>
+  </span>
+  <span id="checked" class="dim"></span>
+  <button id="recheck" type="button" class="primary" title="Check the node now (r)">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v5h-5" /></svg>
+    <span id="recheck-text">Check now</span>
+  </button>
 </header>
 
 <main class="grid">
@@ -81,7 +88,7 @@
 </main>
 
 <footer class="keys">
-  <button id="recheck" type="button"><kbd>r</kbd> Recheck</button>
+  <span class="dim small"><kbd>r</kbd> check now</span>
   <button id="diagnose" type="button"><kbd>d</kbd> Ask doctor</button>
   <span class="grow"></span>
   <span class="dim small">Read-only. Never asks for your seed phrase, passphrase or wallet keys.</span>

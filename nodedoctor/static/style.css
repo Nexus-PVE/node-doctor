@@ -174,3 +174,27 @@ kbd {
   .keys { position: sticky; bottom: 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* live indicator and the check-now button */
+.live { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
+.live .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--unknown); flex: none; }
+.live[data-state="ok"] .dot { background: var(--ok); }
+.live[data-state="busy"] .dot { background: var(--accent); animation: pulse 0.9s ease-in-out infinite; }
+.live[data-state="lost"] { color: var(--fail); }
+.live[data-state="lost"] .dot { background: var(--fail); animation: pulse 1.4s ease-in-out infinite; }
+.live.beat .dot { animation: beat 600ms ease-out; }
+@keyframes pulse { 50% { opacity: 0.25; } }
+@keyframes beat { 0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7); } 100% { box-shadow: 0 0 0 8px rgba(74, 222, 128, 0); } }
+button.primary {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 12px; min-height: 28px;
+  background: #0f3b44; border-color: var(--accent); color: #e6fbff; font-weight: 600;
+}
+button.primary:hover { background: #155563; }
+.ico { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+button.primary.spinning .ico { animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.flash { animation: flash 900ms ease-out; }
+@keyframes flash { 0% { background-color: rgba(56, 214, 232, 0.18); } 100% { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .live .dot, button.primary.spinning .ico, .flash, .live.beat .dot { animation: none !important; }
+}

@@ -29,6 +29,38 @@ PORT_RANGE = (31400, 31409)
 ERROR_RE = re.compile(r"\b(error|fatal|panic)\b", re.IGNORECASE)
 NODE_IMAGE_HINT = "pi-node"
 FORMAT_VERSION = 1
+# stellar-core's peer port: 31402 as Pi publishes it, 11625 as stellar-core's default inside.
+PEER_PORTS = (31402, 11625)
+TCP_ESTABLISHED = "01"
+
+
+def peer_connections(pid: int, proc: str = "/proc", peer_ports=PEER_PORTS) -> dict:
+    """Count established TCP connections in the container's network namespace by reading
+    /proc/<pid>/net/tcp and tcp6 (no exec into the container). Incoming = our side is the
+    peer port; outgoing = the far side is a peer port. Addresses are never kept."""
+    inc = out = 0
+    found = False
+    for name in ("tcp", "tcp6"):
+        try:
+            with open(f"{proc}/{pid}/net/{name}") as f:
+                lines = f.readlines()[1:]
+        except OSError:
+            continue
+        found = True
+        for line in lines:
+            parts = line.split()
+            if len(parts) < 4 or parts[3] != TCP_ESTABLISHED:
+                continue
+            try:
+                lport = int(parts[1].rsplit(":", 1)[1], 16)
+                rport = int(parts[2].rsplit(":", 1)[1], 16)
+            except (IndexError, ValueError):
+                continue
+            if lport in peer_ports:
+                inc += 1
+            elif rport in peer_ports:
+                out += 1
+    return {"peers_in": inc, "peers_out": out} if found else {}
 
 
 def run(argv: list[str], timeout: float = 10.0) -> str:
@@ -88,6 +120,8 @@ def container_facts(runner: Runner, name: str = "") -> dict:
                         if m.get("Source") and m.get("Type") in ("bind", "volume")],
     }
     if out["state"] == "running":
+        if isinstance(st.get("Pid"), int) and st["Pid"] > 0:
+            out.update(peer_connections(st["Pid"]))
         try:
             s = json.loads(runner(["docker", "stats", "--no-stream", "--format", "{{json .}}", cname]) or "{}")
             out["cpu_pct"] = _pct(s.get("CPUPerc", ""))

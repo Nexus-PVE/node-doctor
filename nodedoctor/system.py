@@ -110,6 +110,18 @@ def system_checks(facts: dict | None) -> list[Check]:
             detail += f", {e} error {'line' if e == 1 else 'lines'} in 10 min"
         out.append(Check("container", "Node container", st, detail + ".", "running"))
 
+    if c.get("state") == "running" and "peers_in" in c:
+        pin, pout = c.get("peers_in", 0), c.get("peers_out", 0)
+        if pin + pout == 0:
+            out.append(Check("peers", "Peer connections", WARN,
+                             "No peer connections. The node cannot talk to the network.", 0))
+        elif pin == 0:
+            out.append(Check("peers", "Peer connections", WARN,
+                             f"{pout} outgoing, no incoming. Other nodes can't reach you: forward TCP "
+                             "31400-31409 on your router to this machine.", pout))
+        else:
+            out.append(Check("peers", "Peer connections", OK, f"{pin} incoming, {pout} outgoing.", pin + pout))
+
     disks = facts.get("disks") or []
     if disks:
         worst = max(disks, key=lambda d: d.get("used_pct", 0))
