@@ -144,6 +144,25 @@ checks failed. Time when Node Doctor itself was not running is shown as not moni
 healthy. **Copy report** gives the same as plain text to share. The history stays on this machine
 and is kept for 7 days.
 
+### Metrics for Prometheus, Grafana and Uptime Kuma
+
+The dashboard also serves `GET /metrics` in the Prometheus text format: health score, one result
+per check (0 ok, 1 warning, 2 failing), ledger numbers and lag, peer counts, quorum state, container
+and disk use. Numbers and states only: no addresses, node ids, tokens or log text. It is read-only
+and on the same port as the dashboard, so the same rule applies: it listens on this machine only
+unless you change `BIND`, and it has no login.
+
+```yaml
+# prometheus.yml, with Prometheus on the node itself
+scrape_configs:
+  - job_name: node-doctor
+    static_configs:
+      - targets: ["127.0.0.1:18431"]
+```
+
+In Uptime Kuma, add an "HTTP(s) - Keyword" monitor for `http://127.0.0.1:18431/metrics` with the
+keyword `node_doctor_healthy 1`.
+
 ### Network view
 
 Press **Network** (key `n`) for what your own node sees on the network right now: operations per

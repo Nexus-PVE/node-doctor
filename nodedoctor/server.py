@@ -19,11 +19,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import alerts, checks, doctor, selfupdate, settings, system
+from . import alerts, checks, doctor, metrics, selfupdate, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
 UPDATE_DIR = "/var/lib/node-doctor/update"
 UPDATE_UNIT = "/etc/systemd/system/node-doctor-update.path"
@@ -559,6 +559,8 @@ def make_handler(app: App):
                 return self._json(app.history_report(int(tz) if tz.lstrip("-").isdigit() and len(tz) < 6 else 0))
             if path == "/api/history":
                 return self._json({"samples": app.store.history()})
+            if path == "/metrics":
+                return self._send(200, metrics.render(app.status()).encode(), "text/plain; version=0.0.4; charset=utf-8")
             if path == "/healthz":
                 return self._json({"ok": True})
             name = "index.html" if path in ("/", "") else path.lstrip("/")

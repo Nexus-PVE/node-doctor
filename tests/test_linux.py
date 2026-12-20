@@ -815,6 +815,33 @@ class NetworkViewTest(unittest.TestCase):
             empty = Store(str(Path(d) / "e.db")).report(now=now)
             self.assertEqual((empty["incidents"], empty["day"]["uptime"]), ([], None))
 
+    def test_metrics_text_is_numbers_only(self):
+        from nodedoctor import metrics
+        status = {"version": "0.5.1", "uptime_24h": 98.9,
+                  "report": {"level": "warn", "score": 75, "checked_at": 1.0, "local_ledger": 10, "public_ledger": 12, "lag": 2,
+                             "checks": [{"id": "sync", "status": "warn", "detail": "GABC secret 10.0.0.9"},
+                                        {"id": 'x"}\nevil 1', "status": "odd"}]},
+                  "facts": {"collected_at": 5.0, "core": {"peers_in": 18, "peers_out": 7, "upgrade_pending": False,
+                                                           "quorum": {"agree": 3, "missing": 0, "lag_ms": 63}},
+                            "container": {"state": "running", "restarts": 1, "image": "private/image"},
+                            "procs": {"horizon": "RUNNING", "postgresql": "FATAL"},
+                            "disks": [{"path": "/", "used_pct": 51.6}], "clock": {"synced": True}}}
+        text = metrics.render(status)
+        for want in ('node_doctor_info{version="0.5.1"} 1', "node_doctor_healthy 1", "node_doctor_score 75",
+                     'node_doctor_check_status{check="sync"} 1', 'node_doctor_ledger{source="network"} 12',
+                     "node_doctor_ledger_lag 2", 'node_doctor_peers{direction="in"} 18',
+                     'node_doctor_quorum_validators{state="agree"} 3', 'node_doctor_process_running{process="postgresql"} 0',
+                     'node_doctor_disk_used_percent{path="/"} 51.6', "node_doctor_upgrade_pending 0", "node_doctor_clock_synced 1"):
+            self.assertIn(want, text)
+        for bad in ("secret", "10.0.0.9", "private/image", "evil 1", "disagree"):
+            self.assertNotIn(bad, text)
+        self.assertIn('check="x___evil_1"} 3', text)
+        for line in text.splitlines():           # every sample line is: name{labels} number
+            if not line.startswith("#"):
+                self.assertRegex(line, r'^node_doctor_[a-z0-9_]+(\{[a-z_]+="[a-z0-9_/.-]*"(,[a-z_]+="[a-z0-9_/.-]*")*\})? -?[0-9.]+$')
+        empty = metrics.render({"version": "0.5.1"})
+        self.assertEqual(empty.count("\n"), 3)
+
     def test_history_report_endpoint_shape(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = dict(server.load_config({"DATA_DIR": d, "NODE_HOST": "node", "NODE_NAME": "n1"}), port_scan=False)
