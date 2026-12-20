@@ -52,6 +52,10 @@ def render(status: dict) -> str:
     metric("last_check_timestamp_seconds", "When the checks last ran (Unix time).", [({}, r.get("checked_at"))])
     metric("ledger", "Latest ledger number seen by this node and by the public network.",
            [({"source": "node"}, r.get("local_ledger")), ({"source": "network"}, r.get("public_ledger"))])
+    info = r.get("info") or {}
+    metric("protocol", "Protocol version: what the network runs, what this node runs, the highest it supports.",
+           [({"source": "network"}, info.get("network_protocol")), ({"source": "node"}, info.get("protocol")),
+            ({"source": "node_supported"}, info.get("supported_protocol"))])
     metric("ledger_lag", "Ledgers this node is behind the network.", [({}, r.get("lag"))])
     metric("uptime_24h_percent", "Share of checks without a failure in the last 24 hours.", [({}, status.get("uptime_24h"))])
     metric("peers", "Peer connections of the node.",

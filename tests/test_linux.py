@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
-from nodedoctor import checks, collect, doctor, server, system
+from nodedoctor import checks, collect, doctor, server, settings, system
 from nodedoctor.store import Store
 
 from test_checks import CFG, fake_fetch, up
@@ -1077,3 +1077,77 @@ class FeedbackTest(unittest.TestCase):
             self.assertIn(f"template={name}", js)
             if name != "idea.yml":
                 self.assertIn("id: report", text)
+
+
+class WeeklySummaryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", port_scan=False, data_dir=self.tmp.name,
+                   alert_url="https://ntfy.sh/t", weekly=True, node_name="N")
+        self.app = server.App(cfg, Store(str(Path(self.tmp.name) / "w.db")), fake_fetch(), up)
+        self.sent = []
+        self.app.alerter.sender = lambda u, title, text, level: self.sent.append(title) or True
+
+    def _local(self, y, mo, d, h):
+        return time.mktime((y, mo, d, h, 5, 0, 0, 0, -1))
+
+    def test_sent_once_on_monday_morning(self):
+        mon = self._local(2026, 12, 21, 9)   # a Monday
+        self.assertFalse(self.app.maybe_weekly(self._local(2026, 12, 21, 8)))
+        self.assertFalse(self.app.maybe_weekly(self._local(2026, 12, 22, 10)))   # Tuesday
+        self.assertTrue(self.app.maybe_weekly(mon))
+        self.assertFalse(self.app.maybe_weekly(mon + 3600))                      # already sent this week
+        self.assertEqual(self.sent, ["N: weekly summary"])
+        self.assertTrue(self.app.maybe_weekly(self._local(2026, 12, 28, 9)))     # next Monday
+
+    def test_off_sends_nothing(self):
+        self.app.cfg["weekly"] = False
+        self.assertFalse(self.app.maybe_weekly(self._local(2026, 12, 21, 9)))
+
+    def test_test_alert(self):
+        self.assertTrue(self.app.test_alert()["ok"])
+        self.assertEqual(self.sent, ["N: test alert"])
+        self.app.cfg["alert_url"] = ""
+        self.assertIn("Save an alert link", self.app.test_alert()["message"])
+
+    def test_telegram_link_needs_chat_id(self):
+        with self.assertRaises(ValueError):
+            settings.validate({"ALERT_WEBHOOK_URL": "https://api.telegram.org/bot1:A/sendMessage"}, {})
+        out = settings.validate({"ALERT_WEBHOOK_URL": "https://api.telegram.org/bot1:A/sendMessage?chat_id=5",
+                                 "WEEKLY_SUMMARY": "on"}, {})
+        self.assertEqual(out["WEEKLY_SUMMARY"], "on")
+
+
+class ProtocolWatchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", port_scan=False, data_dir=self.tmp.name,
+                   alert_url="https://ntfy.sh/t", node_name="N")
+        self.app = server.App(cfg, Store(str(Path(self.tmp.name) / "p.db")), fake_fetch(), up)
+        self.sent = []
+        self.app.alerter.sender = lambda u, title, text, level: self.sent.append((title, level)) or True
+
+    def rep(self, net, sup):
+        return {"info": {"network_protocol": net, "supported_protocol": sup}}
+
+    def test_alert_once_when_network_moves_up(self):
+        self.assertIsNone(self.app._protocol_watch(self.rep(28, 29), self.rep(28, 29)))
+        self.assertIn("supports it", self.app._protocol_watch(self.rep(28, 29), self.rep(29, 29)))
+        self.assertEqual(self.sent, [("N: network now on protocol 29", "info")])
+
+    def test_problem_when_node_cannot_follow(self):
+        self.assertIn("Update the node now", self.app._protocol_watch(self.rep(28, 28), self.rep(29, 28)))
+        self.assertEqual(self.sent[-1][1], "problem")
+
+    def test_no_alert_without_previous_value(self):
+        self.assertIsNone(self.app._protocol_watch(None, self.rep(29, 29)))
+        self.assertIsNone(self.app._protocol_watch(self.rep(None, 29), self.rep(29, 29)))
+
+    def test_protocol_metrics(self):
+        from nodedoctor import metrics
+        text = metrics.render({"version": "0.7.0", "report": {"info": {"network_protocol": 28, "protocol": 28,
+                                                                        "supported_protocol": 29}}})
+        self.assertIn('node_doctor_protocol{source="network"} 28', text)
+        self.assertIn('node_doctor_protocol{source="node_supported"} 29', text)

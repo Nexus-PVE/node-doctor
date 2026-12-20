@@ -107,13 +107,43 @@ Install Node Doctor from SoloHost in Pi Desktop. SoloHost runs it in a sealed co
 
 Press **Settings** (or `s`) in the dashboard to set the node's name and address, the agent address
 and token (Pi Desktop), the container name, how often to check, whether incoming connections are
-expected (choose "Not expected" behind CGNAT or without port forwarding), the disk warning level and
-an alert link. They are saved in the app's data folder and override the env file / SoloHost Config.
+expected (choose "Not expected" behind CGNAT or without port forwarding), the disk warning level, an
+alert link and the weekly summary. They are saved in the app's data folder and override the env file / SoloHost Config.
 
 **If the node's LAN IP changes:** the native dashboard and the agent use `127.0.0.1` and all
 interfaces, so they keep working. Only the Pi Desktop side stores the node's address: update it in
 Settings, or better, reserve the IP for the node in your router (DHCP reservation). With an agent
 set, you only enter one address: the node address defaults to the agent's.
+
+## Phone alerts and weekly summary
+
+Paste one link in **Settings › Alert link** and Linux Node Doctor messages your phone when the node
+has been failing for 3 checks and at least 2 minutes, and again when it is back to normal. Press
+**Send test alert** after saving to check the link. The message holds the node name, the failing
+checks and the score, nothing else (no addresses, keys or node ids).
+
+- **ntfy** (no account): install the ntfy app, subscribe to a topic with a long, hard-to-guess
+  name, and paste `https://ntfy.sh/that-topic-name`. Anyone who knows a topic name on ntfy.sh can
+  read it, so don't use a short or obvious one. A self-hosted ntfy works the same way.
+- **Telegram**: create a bot with @BotFather (`/newbot`) and copy its token. Send your bot any
+  message, then open `https://api.telegram.org/bot<token>/getUpdates` in a browser and copy the
+  number after `"chat":{"id":`. Paste
+  `https://api.telegram.org/bot<token>/sendMessage?chat_id=<that number>`.
+- **Discord or Slack**: paste a channel's incoming webhook link.
+
+The link is kept hidden like a password: the Settings page never shows it again, only that one is
+saved. **Weekly summary** (off by default) sends the last 7 days on Monday from 09:00, this
+machine's time: uptime, how much of the week was monitored, problems with your node and the
+longest one, and Pi network pauses that were not your node's fault.
+
+### Protocol upgrade warnings
+
+Linux Node Doctor compares three numbers it reads itself: the protocol the Pi network runs (public
+Pi API), the protocol your node runs and the highest it supports (your node's Horizon). The ledger
+panel shows **upgrade: ready** when your node can follow the network, and the Node API check fails
+with **UPDATE NODE** when it can't. When the network moves to a new protocol, the alert link gets
+one message: informational if your node supports it, urgent if it does not. It does not predict
+upgrades before they happen: there is no official source for that it can check.
 
 ## Themes
 
@@ -173,6 +203,27 @@ scrape_configs:
 
 In Uptime Kuma, add an "HTTP(s) - Keyword" monitor for `http://127.0.0.1:18431/metrics` with the
 keyword `node_doctor_healthy 1`.
+
+### Grafana dashboard
+
+A ready-made dashboard is in [`grafana/linux-node-doctor.json`](grafana/linux-node-doctor.json).
+It reads the `/metrics` above through Prometheus, so set up the scrape first.
+
+1. In Grafana, open **Dashboards › New › Import**.
+2. Upload `grafana/linux-node-doctor.json` (or paste its contents).
+3. Pick your Prometheus data source and click **Import**.
+
+It shows: health, score, ledgers behind, 24 h uptime, peers, quorum and clock at the top; ledger
+lag, a timeline of every check and the score over time; peers, quorum validators and quorum lag;
+ledger apply time, container CPU and memory, disk use, restarts, history publish failures, a
+scheduled protocol upgrade and how long ago Node Doctor last checked. The **Node** menu picks one or
+more nodes when Prometheus scrapes several. Tested with Grafana 13.4 and Prometheus 3.
+
+![Grafana dashboard with demo data](docs/grafana.png)
+
+The picture uses made-up data (one incident around 04:00), not a real node. If Prometheus runs on
+another machine, Node Doctor must listen on an address it can reach (`BIND`), and anyone who can
+reach that port can read the page and the metrics: keep it on a private network.
 
 ### Network view
 
@@ -259,7 +310,8 @@ most people.
 | `PORT_SCAN` | `on` | Probe ports 31400-31409 |
 | `AI_MODE` | `rules` | `rules` or `openai` |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | empty | Any OpenAI-compatible endpoint |
-| `ALERT_WEBHOOK_URL` | empty | https ntfy, Discord or Slack webhook for down/recovered alerts |
+| `ALERT_WEBHOOK_URL` | empty | https ntfy topic, Telegram bot sendMessage link with `chat_id`, Discord or Slack webhook for down/recovered alerts |
+| `WEEKLY_SUMMARY` | `off` | `on` sends a 7-day summary to the alert link on Monday from 09:00 |
 | `PUBLIC_HORIZON_URL` | `https://api.mainnet.minepi.com` | Public reference ledger |
 | `CORE_PEERS` | on | Linux helper: peer, consensus and service details read inside the node container (set `off` to disable) |
 

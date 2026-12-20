@@ -22,7 +22,7 @@ Check results (ledger numbers, scores, check statuses) for the last 7 days, in t
 
 ## What it sends, and only if you choose to
 - **Agent mode (Linux):** the node's health facts listed above are served on your LAN to a Node Doctor app that presents your agent token.
-- **Alerts:** if you paste an alert link (ntfy, Discord or Slack), a short message such as "Node Doctor: your Pi Node has a problem" is sent to that link.
+- **Alerts:** if you paste an alert link (ntfy, Telegram, Discord or Slack), a short message such as "My node: has a problem. Failing: Sync. Score 40." is sent to that link, plus a weekly summary (uptime and problem counts) if you turn it on. The node name you chose in Settings is included.
 - **AI explainer:** if you pick an AI model, the latest check results are sent to the endpoint you entered. Nothing else is sent. With a local model (Ollama, LM Studio, Docker Model Runner) nothing leaves your computer.
 
 ## Update check

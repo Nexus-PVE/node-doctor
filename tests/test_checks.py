@@ -1,4 +1,5 @@
 import json
+import json
 import tempfile
 import threading
 import unittest
@@ -168,25 +169,87 @@ class StoreAndServerTest(unittest.TestCase):
 
 
 class AlertTest(unittest.TestCase):
+    def _alerter(self, sent, **kw):
+        return alerts.Alerter("https://ntfy.sh/x", after=3, min_s=0,
+                              sender=lambda u, title, text, level: sent.append((title, text, level)), **kw)
+
     def test_alert_after_three_fails_then_recovery(self):
         sent = []
-        a = alerts.Alerter("https://ntfy.sh/x", after=3, sender=lambda u, t: sent.append(t))
+        a = self._alerter(sent, name="Kenneth's Node")
         bad = checks.run_checks(CFG, fake_fetch(), down, now=1).to_dict()
         good = checks.run_checks(CFG, fake_fetch(), up, now=1).to_dict()
         for _ in range(4):
             a.observe(bad)
         self.assertEqual(len(sent), 1)
-        self.assertIn("Peer port", sent[0])
+        self.assertIn("Peer port", sent[0][1])
+        self.assertEqual(sent[0][0], "Kenneth's Node: has a problem")
+        self.assertEqual(sent[0][2], "problem")
         a.observe(good)
         self.assertEqual(len(sent), 2)
-        self.assertIn("back to normal", sent[1])
+        self.assertIn("back to normal", sent[1][0])
 
-    def test_payload_shapes(self):
-        self.assertEqual(alerts._payload("https://discord.com/api/webhooks/1/a", "hi")[1], "application/json")
-        self.assertEqual(alerts._payload("https://ntfy.sh/t", "hi"), (b"hi", "text/plain; charset=utf-8"))
+    def test_fast_interval_waits_for_min_duration(self):
+        sent, now = [], [0.0]
+        a = alerts.Alerter("https://ntfy.sh/x", after=3, min_s=120, clock=lambda: now[0],
+                           sender=lambda u, title, text, level: sent.append(title))
+        bad = checks.run_checks(CFG, fake_fetch(), down, now=1).to_dict()
+        for _ in range(10):        # 10 checks, 3 s apart = 27 s
+            a.observe(bad)
+            now[0] += 3
+        self.assertEqual(sent, [])
+        now[0] = 125
+        a.observe(bad)
+        self.assertEqual(len(sent), 1)
+
+    def _captured(self, url, level="problem"):
+        got = []
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        ok = alerts.send(url, "Node: has a problem", "Failing: Sync.", level,
+                         opener=lambda req, timeout: got.append(req) or Resp())
+        return ok, (got[0] if got else None)
+
+    def test_ntfy_has_title_priority_and_tag(self):
+        ok, req = self._captured("https://ntfy.sh/my-topic")
+        self.assertTrue(ok)
+        self.assertEqual(req.data, b"Failing: Sync.")
+        self.assertEqual(req.get_header("Title"), "Node: has a problem")
+        self.assertEqual(req.get_header("Priority"), "high")
+
+    def test_telegram_moves_chat_id_into_the_body(self):
+        ok, req = self._captured("https://api.telegram.org/bot123:ABC/sendMessage?chat_id=-1001")
+        self.assertTrue(ok)
+        self.assertEqual(req.full_url, "https://api.telegram.org/bot123:ABC/sendMessage")
+        body = json.loads(req.data)
+        self.assertEqual(body["chat_id"], "-1001")
+        self.assertIn("Failing: Sync.", body["text"])
+
+    def test_telegram_without_chat_id_is_refused(self):
+        ok, req = self._captured("https://api.telegram.org/bot123:ABC/sendMessage")
+        self.assertFalse(ok)
+        self.assertIsNone(req)
+
+    def test_discord_and_slack_get_json(self):
+        for url, key in (("https://discord.com/api/webhooks/1/a", "content"), ("https://hooks.slack.com/services/x", "text")):
+            ok, req = self._captured(url)
+            self.assertIn(key, json.loads(req.data))
+        self.assertEqual(alerts.kind("https://evil.example/hooks.slack.com"), "ntfy")
 
     def test_http_url_refused(self):
-        self.assertFalse(alerts.send("http://example.com", "x"))
+        self.assertFalse(alerts.send("http://example.com", "t", "x"))
+
+    def test_weekly_text(self):
+        now = 10 * 86400
+        rep = {"now": now, "week": {"start": now - 7 * 86400, "n": 100, "uptime": 99.5, "monitored_s": 7 * 86400},
+               "incidents": [{"start": now - 86400, "duration_s": 600, "cause": "node", "checks": ["Sync"]},
+                             {"start": now - 2 * 86400, "duration_s": 300, "cause": "network"}]}
+        t = alerts.weekly_text(rep)
+        self.assertIn("99.5%", t)
+        self.assertIn("Problems with your node: 1, down 10 min", t)
+        self.assertIn("Pi network pauses (not your node): 1", t)
+        self.assertIn("Longest: 10 min (Sync)", t)
+        self.assertIn("No checks", alerts.weekly_text({"now": now, "week": {"n": 0}}))
 
 
 class ConfigTest(unittest.TestCase):
