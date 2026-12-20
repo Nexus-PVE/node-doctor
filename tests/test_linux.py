@@ -383,6 +383,39 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(view["REMOTE_AGENT_TOKEN_end"], "ab12")
         self.assertNotIn(tok, json.dumps(view))
 
+    def test_version_file_matches(self):
+        self.assertEqual((Path(__file__).parent.parent / "VERSION").read_text().strip(), server.VERSION)
+
+    def test_update_info_and_request(self):
+        self.app.latest_fetch = lambda: "9.9.9"
+        self.app.update_unit = str(Path(self.tmp.name) / "no-such-unit")
+        u = self.app.update_info()
+        self.assertTrue(u["newer"])
+        self.assertFalse(u["can_update"])
+        with self.assertRaises(PermissionError):
+            self.app.request_update()
+        unit = Path(self.tmp.name) / "node-doctor-update.path"
+        unit.write_text("")
+        self.app.update_unit = str(unit)
+        # Same-origin header required, like Settings.
+        req = urllib.request.Request(self.base + "/api/update", data=b"{}", method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.urlopen(req, timeout=5)
+        self.assertEqual(cm.exception.code, 403)
+        req.add_header("X-Node-Doctor", "settings")
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertTrue(json.loads(r.read())["pending"])
+        self.assertTrue((Path(self.tmp.name) / "update-request").exists())
+
+    def test_latest_check_cached_and_offline_safe(self):
+        calls = []
+        self.app.latest_fetch = lambda: calls.append(1) or (_ for _ in ()).throw(OSError("offline"))
+        self.assertEqual(self.app.latest_version(), "")
+        self.assertEqual(self.app.latest_version(), "")
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(self.app.update_info()["newer"])
+
     def test_settings_survive_restart(self):
         self.post({"NODE_HOST": "10.9.9.9"})
         saved = self.st.load(self.tmp.name)

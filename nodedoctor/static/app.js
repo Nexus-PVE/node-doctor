@@ -426,6 +426,7 @@ async function openSettings(focusId) {
       }
     }
     if ($("f-DISK_WARN").selectedIndex < 0) $("f-DISK_WARN").value = "85";
+    loadUpdate();
     dlg.showModal();
     $(typeof focusId === "string" ? focusId : "f-NODE_NAME").focus();
   } catch (e) {
@@ -457,6 +458,55 @@ async function saveSettings(ev) {
     $("settings-error").textContent = "Could not save. Is Node Doctor still running?";
   } finally { btn.disabled = false; }
 }
+
+// Software update: the Linux install's root service does the work; the page only asks.
+let updPoll = null;
+function renderUpdate(u) {
+  const tag = $("upd-tag");
+  const nodeNewer = u.mode === "remote" && u.agent_newer;
+  tag.hidden = !(u.newer || nodeNewer);
+  if (!tag.hidden) tag.textContent = `update ${u.latest}`;
+  let line;
+  if (!u.latest) line = `Version ${u.version}. Could not check for a newer one (offline, or UPDATE_CHECK=off).`;
+  else if (u.newer) line = `Version ${u.version} installed. Version ${u.latest} is available.`;
+  else line = `Version ${u.version}: up to date.`;
+  if (u.mode === "remote" && u.agent_version) {
+    line += ` Linux node agent: ${u.agent_version}${u.agent_newer ? ` (update it on the node: sudo node-doctor update)` : ""}.`;
+  }
+  if (u.mode !== "native" && u.newer) line += " Update this Pi Desktop copy from Pi Desktop (uninstall, then install again).";
+  $("upd-line").textContent = line;
+  const st = u.status || {};
+  const busy = u.pending || st.state === "running";
+  $("upd-now").disabled = !u.can_update || busy;
+  $("upd-now").textContent = busy ? "Updating..." : "Update now";
+  $("upd-status").textContent = u.pending ? "Starting within a minute..." : (st.message ? `${st.message} (${new Date(st.at * 1000).toLocaleString()})` : "");
+  return busy;
+}
+async function loadUpdate() {
+  try {
+    const u = await getJSON("api/update");
+    const busy = renderUpdate(u);
+    clearTimeout(updPoll);
+    if (busy) updPoll = setTimeout(loadUpdate, 5000);
+    else if (lastUpdBusy) { lastUpdBusy = false; setTimeout(() => location.reload(), 1500); }
+    if (busy) lastUpdBusy = true;
+  } catch (e) {
+    if (lastUpdBusy) updPoll = setTimeout(loadUpdate, 5000);   // the app restarts while updating
+  }
+}
+let lastUpdBusy = false;
+$("upd-now").addEventListener("click", async () => {
+  $("upd-now").disabled = true;
+  try {
+    const r = await fetch("api/update", { method: "POST", headers: { "Content-Type": "application/json", "X-Node-Doctor": "settings" }, body: "{}" });
+    const d = await r.json();
+    if (!r.ok) { $("upd-status").textContent = d.error || "Could not start the update."; $("upd-now").disabled = false; return; }
+    lastUpdBusy = true;
+    renderUpdate(d);
+    updPoll = setTimeout(loadUpdate, 5000);
+  } catch (e) { $("upd-status").textContent = "Could not start the update."; $("upd-now").disabled = false; }
+});
+$("upd-tag").addEventListener("click", () => openSettings("upd-now"));
 
 // Terminal: hand off to the user's own terminal and keys; show Pi's own status report.
 let lastStatus = null;
@@ -513,5 +563,7 @@ let rt;
 window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => renderChart(lastHistory), 150); });
 
 load();
+loadUpdate();
+setInterval(loadUpdate, 30 * 60 * 1000);
 setInterval(load, 10000);   // reads stored results only; the node is checked on the server's interval
 setInterval(tick, 1000);

@@ -24,6 +24,26 @@ from .store import Store
 
 STATIC = Path(__file__).parent / "static"
 VERSION = "0.3.0"
+LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
+UPDATE_DIR = "/var/lib/node-doctor/update"
+UPDATE_UNIT = "/etc/systemd/system/node-doctor-update.path"
+
+
+def version_tuple(v: str) -> tuple:
+    try:
+        return tuple(int(x) for x in v.strip().split("."))
+    except (ValueError, AttributeError):
+        return ()
+
+
+def fetch_latest(timeout: float = 5) -> str:
+    import urllib.request
+    req = urllib.request.Request(LATEST_URL, headers={"User-Agent": f"NodeDoctor/{VERSION}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 (fixed https URL)
+        v = r.read(32).decode("ascii", "replace").strip()
+    if len(version_tuple(v)) != 3:
+        raise ValueError("bad version file")
+    return v
 
 
 def default_gateway(route_file: str = "/proc/net/route") -> str:
@@ -162,6 +182,10 @@ class App:
         self.cfg, self.store, self.fetch, self.probe = cfg, store, fetch, probe
         self.agent_fetch = agent_fetch or fetch_agent
         self._remote_cache: tuple[float, dict] | None = None
+        self._latest: tuple[float, str] | None = None
+        self.latest_fetch = fetch_latest
+        self.update_dir = UPDATE_DIR
+        self.update_unit = UPDATE_UNIT
         self._stop = threading.Event()
         self.alerter = alerts.Alerter(cfg.get("alert_url", ""))
 
@@ -240,6 +264,58 @@ class App:
             host = (self.host() or {}).get("hostname", "") or host
         return {"target": host, "set": False}
 
+    def latest_version(self) -> str:
+        """Newest published version, asked from GitHub at most every 6 hours ('' if unknown).
+        UPDATE_CHECK=off skips it."""
+        if os.environ.get("UPDATE_CHECK", "on").strip().lower() == "off" or self.cfg.get("demo"):
+            return ""
+        now = time.time()
+        if self._latest and now - self._latest[0] < (6 * 3600 if self._latest[1] else 900):
+            return self._latest[1]
+        try:
+            v = self.latest_fetch()
+        except (OSError, ValueError, http.client.HTTPException):
+            v = ""
+        self._latest = (now, v)
+        return v
+
+    def can_update(self) -> bool:
+        """Only the native Linux install has the root update service behind the button."""
+        return (not self.cfg.get("agent_url") and not self.cfg.get("demo")
+                and os.path.exists(self.update_unit))
+
+    def update_info(self) -> dict:
+        latest = self.latest_version()
+        status = None
+        try:
+            with open(os.path.join(self.update_dir, "status.json")) as f:
+                status = json.load(f)
+        except (OSError, ValueError):
+            pass
+        pending = os.path.exists(os.path.join(self.cfg["data_dir"], "update-request"))
+        remote = None
+        if self.cfg.get("agent_url"):
+            remote = (self._remote() or {}).get("version")
+        return {"version": VERSION, "latest": latest,
+                "newer": bool(latest) and version_tuple(latest) > version_tuple(VERSION),
+                "agent_version": remote,
+                "agent_newer": bool(latest and remote) and version_tuple(latest) > version_tuple(str(remote)),
+                "can_update": self.can_update(), "pending": pending,
+                "status": status if isinstance(status, dict) else None,
+                "mode": self.mode()}
+
+    def request_update(self) -> dict:
+        if not self.can_update():
+            raise PermissionError("Updates from the dashboard work on the Linux install only.")
+        p = os.path.join(self.cfg["data_dir"], "update-request")
+        with open(p, "w"):
+            pass
+        return self.update_info()
+
+    def mode(self) -> str:
+        return ("remote" if self.cfg.get("agent_url") else
+                "native" if self.cfg.get("host_stats") or self.cfg.get("facts_file") else "container")
+
     def agent_payload(self) -> dict:
         return {"version": VERSION, "host": system.host_stats(),
                 "facts": public_facts(system.load_facts(self.cfg.get("facts_file", "")))}
@@ -272,8 +348,7 @@ class App:
                 "ai": "ai" if self.cfg["ai_base_url"] else "rules",
                 "node_name": self.cfg.get("node_name", ""),
                 "ssh": self.ssh_target(),
-                "mode": ("remote" if self.cfg.get("agent_url") else
-                         "native" if self.cfg.get("host_stats") or self.cfg.get("facts_file") else "container"),
+                "mode": self.mode(),
                 "demo": bool(self.cfg.get("demo")),
                 "host": self.host(),
                 "facts": public_facts(self.facts())}
@@ -329,6 +404,8 @@ def make_handler(app: App):
                 return self._json(app.status())
             if path == "/api/settings":
                 return self._json(app.settings_view())
+            if path == "/api/update":
+                return self._json(app.update_info())
             if path == "/api/history":
                 return self._json({"samples": app.store.history()})
             if path == "/healthz":
@@ -372,6 +449,13 @@ def make_handler(app: App):
                 return self._json(app.diagnose())
             if path == "/api/settings":
                 return self._save_settings()
+            if path == "/api/update":
+                if not self._same_origin():
+                    return self._json({"error": "Forbidden"}, 403)
+                try:
+                    return self._json(app.request_update())
+                except PermissionError as e:
+                    return self._json({"error": str(e)}, 403)
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
     return Handler

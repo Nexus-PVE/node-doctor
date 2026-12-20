@@ -1,0 +1,16 @@
+[Unit]
+Description=Node Doctor software update (Update now button or daily automatic update)
+Documentation=https://github.com/Nexus-PVE/node-doctor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Root, because updating reinstalls /opt/node-doctor and the systemd units. It installs only a
+# newer version published on the project's main branch, and only when the dashboard asked
+# (Update now) or Automatic updates is on in Settings. Nothing from the dashboard is executed:
+# the request is an empty file whose presence is all that counts.
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/local/bin/node-doctor update --scheduled
+TimeoutStartSec=900
+Nice=10

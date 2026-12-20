@@ -105,7 +105,11 @@ history archive, but not the computer's disk, memory or the node's container. Th
 
 ## Update
 
-On the node:
+On the Linux dashboard: **Settings › Software update › Update now**. It starts within a minute and
+the page reloads when it is done. To stay current without thinking about it, set **Automatic
+updates** to On: the node checks once a day and installs only a newer published version.
+
+Or on the node:
 
 ```sh
 sudo node-doctor update

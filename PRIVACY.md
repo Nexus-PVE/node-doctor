@@ -23,6 +23,9 @@ Check results (ledger numbers, scores, check statuses) for the last 7 days, in t
 - **Alerts:** if you paste an alert link (ntfy, Discord or Slack), a short message such as "Node Doctor: your Pi Node has a problem" is sent to that link.
 - **AI explainer:** if you pick an AI model, the latest check results are sent to the endpoint you entered. Nothing else is sent. With a local model (Ollama, LM Studio, Docker Model Runner) nothing leaves your computer.
 
+## Update check
+Once every 6 hours the dashboard reads one small file (the latest version number) from raw.githubusercontent.com, so GitHub sees your IP address. Set `UPDATE_CHECK=off` to stop it.
+
 ## What it does not do
 No analytics, no tracking, no ads, no cookies, and no data sent to the developer.
 

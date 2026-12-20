@@ -242,3 +242,9 @@ a.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 h3.sub { font-size: 0.95rem; color: var(--accent); margin: 14px 0 6px; font-weight: 600; }
 .report { background: #0b1117; border: 1px solid var(--line); border-radius: 3px; padding: 10px 12px;
   max-height: min(48vh, 460px); overflow: auto; white-space: pre; line-height: 1.4; margin: 0; }
+
+/* software update */
+.update { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
+.update .fields { margin-top: 6px; }
+.actions.left { justify-content: flex-start; align-items: center; margin-top: 0; }
+button.tag.newver { min-height: 0; padding: 0 6px; color: var(--warn); border-color: var(--warn); background: transparent; white-space: nowrap; }

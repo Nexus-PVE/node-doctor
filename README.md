@@ -30,7 +30,9 @@ Where does your Pi Node run?
 - **In Pi Desktop on Windows or Mac:** you probably don't need this app; Pi Desktop's own
   Troubleshooting page covers that node.
 
-Updating later is one command on the node: `sudo node-doctor update`. The top bar of the
+Updating later: **Settings › Software update › Update now** on the Linux dashboard, or switch on
+**Automatic updates** (off by default; checks once a day), or run `sudo node-doctor update`. The
+top bar shows an amber **update** tag when a newer version is published. The top bar of the
 dashboard always says which copy you are looking at: **on this node**, **via agent** (Pi Desktop
 reading a Linux node) or **Pi Desktop app** (network checks only), next to the version number.
 
@@ -72,6 +74,7 @@ Manage it afterwards with one command:
 node-doctor status                     # running? version? where to open it
 sudo node-doctor update                # download the latest release and reinstall (settings and agent token kept)
 sudo node-doctor update FILE.tar.gz    # same, from a release file you downloaded
+node-doctor update --check             # is a newer version published?
 sudo node-doctor token [--new]         # show the agent token, or make a new one (old one stops working)
 sudo node-doctor uninstall --purge     # remove everything, settings included (leave out --purge to keep /etc/node-doctor)
 ```

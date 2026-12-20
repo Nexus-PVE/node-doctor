@@ -10,6 +10,7 @@
 <body>
 <header class="topbar">
   <h1><span class="brand">Linux Node Doctor</span> <span id="version" class="dim"></span></h1>
+  <button id="upd-tag" type="button" class="tag newver" hidden title="A newer version is available. Open Settings to update.">update</button>
   <span class="sep" aria-hidden="true">│</span>
   <span id="where" class="tag where" title="Which copy of Node Doctor this page belongs to"></span>
   <span id="host" class="dim">host --</span>
@@ -157,6 +158,22 @@
       <input id="f-ALERT_WEBHOOK_URL" name="ALERT_WEBHOOK_URL" type="password" autocomplete="off" aria-describedby="h-ALERT_WEBHOOK_URL">
       <p class="help" id="h-ALERT_WEBHOOK_URL"></p>
     </div>
+    <section class="update" aria-labelledby="upd-title">
+      <h3 class="sub" id="upd-title">Software update</h3>
+      <p id="upd-line" class="small">Checking for a new version...</p>
+      <div class="fields only-native">
+        <label for="f-AUTO_UPDATE">Automatic updates</label>
+        <select id="f-AUTO_UPDATE" name="AUTO_UPDATE" aria-describedby="h-AUTO_UPDATE">
+          <option value="off">Off: I press Update now</option>
+          <option value="on">On: install new versions once a day</option>
+        </select>
+        <p class="help" id="h-AUTO_UPDATE">Downloads only releases published on the project's GitHub main branch. Your settings and agent token are kept.</p>
+      </div>
+      <div class="actions left only-native">
+        <button type="button" id="upd-now">Update now</button>
+        <span id="upd-status" class="dim small" role="status"></span>
+      </div>
+    </section>
     <p id="settings-error" class="error" role="alert"></p>
     <div class="actions">
       <button type="button" id="settings-cancel">Cancel</button>

@@ -16,7 +16,7 @@ set -eu
 
 SRC=$(cd "$(dirname "$0")/.." && pwd)
 ENV=/etc/node-doctor/node-doctor.env
-UNITS="node-doctor.service node-doctor-collect.service node-doctor-collect.timer"
+UNITS="node-doctor.service node-doctor-collect.service node-doctor-collect.timer node-doctor-update.service node-doctor-update.path node-doctor-update.timer"
 
 die() { echo "error: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run with sudo"
@@ -49,7 +49,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$UNINSTALL" = 1 ]; then
-  systemctl disable --now node-doctor.service node-doctor-collect.timer 2>/dev/null || true
+  systemctl disable --now node-doctor.service node-doctor-collect.timer node-doctor-update.path node-doctor-update.timer 2>/dev/null || true
   for u in $UNITS; do rm -f "/etc/systemd/system/$u"; done
   systemctl daemon-reload
   rm -rf /opt/node-doctor /var/lib/node-doctor
@@ -83,7 +83,7 @@ id node-doctor >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /
 install -d -m 0755 /opt/node-doctor
 rm -rf /opt/node-doctor/nodedoctor
 cp -R "$SRC/nodedoctor" /opt/node-doctor/
-cp "$SRC/linux/install.sh" "$SRC/get.sh" /opt/node-doctor/
+cp "$SRC/linux/install.sh" "$SRC/get.sh" "$SRC/VERSION" /opt/node-doctor/
 install -d -m 0755 /usr/local/bin
 install -m 0755 "$SRC/linux/node-doctor" /usr/local/bin/node-doctor
 find /opt/node-doctor -name __pycache__ -prune -exec rm -rf {} +
@@ -175,6 +175,10 @@ systemctl enable --now node-doctor-collect.timer
 systemctl start node-doctor-collect.service || echo "warning: helper failed once; see journalctl -u node-doctor-collect"
 systemctl enable --now node-doctor.service
 systemctl restart node-doctor.service
+# Update now (dashboard) and the daily check. The timer installs nothing unless
+# Automatic updates is switched on in Settings.
+systemctl enable --now node-doctor-update.path node-doctor-update.timer >/dev/null 2>&1 \
+  || echo "warning: could not enable the update units; use sudo node-doctor update"
 
 PORT=$(sed -n 's/^PORT=//p' "$ENV"); BIND=$(sed -n 's/^BIND=//p' "$ENV")
 echo "Node Doctor is running: http://${BIND:-127.0.0.1}:${PORT:-18431}"
