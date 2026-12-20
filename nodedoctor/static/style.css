@@ -93,6 +93,7 @@ h1, h2, p, ul, ol, dl { margin: 0; }
 @media (max-width: 1440px) { #checked { display: none; } }
 @media (max-width: 1150px) { .topbar .sep, #node, .keys > span:first-child { display: none; } }
 .brand { color: var(--accent); }
+.topbar h1 .logo { width: 1.25em; height: 1.25em; vertical-align: -0.28em; margin-right: 0.45em; border-radius: 22%; }
 .sep { color: var(--line); }
 .tag { padding: 0 6px; border: 1px solid currentColor; border-radius: 2px; font-size: 0.86rem; }
 .tag.warn { color: var(--warn); }

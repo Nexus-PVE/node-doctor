@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/brand/logo-512.png" alt="Linux Node Doctor logo" width="160"></p>
+
 # Linux Node Doctor
 
 A one-page, terminal-style health dashboard for a Pi Network node running on Linux.
@@ -190,6 +192,10 @@ The Terminal window shows **peer details**: how many peers are connected in each
 node versions they run, connection age and typical delay. The helper reads
 them inside the node's own container, so the node's admin port (11626) stays closed. No peer
 addresses are shown or stored.
+
+## Logo
+
+The logo is variant 6 (coral on navy) of the "Nexus by Winteric" family, with the letters LND (Linux Node Doctor). Files: `nodedoctor/static/logo.svg` (full), `nodedoctor/static/icon.svg` (small sizes and favicon), PNGs in `docs/brand/`. It uses no Pi logo or Pi colours.
 
 ## Supported Linux
 
