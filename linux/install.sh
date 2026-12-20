@@ -51,7 +51,7 @@ if [ ! -f "$ENV" ]; then
 # Where the Pi Node's ports answer. 127.0.0.1 when the node runs on this machine.
 NODE_HOST=127.0.0.1
 # The dashboard has no login, so it listens on this machine only by default.
-# Open it from another computer with: ssh -L 18431:127.0.0.1:18431 <this machine>
+# Open it from another computer with: ssh -L 18441:127.0.0.1:18431 <this machine>, then http://localhost:18441
 BIND=127.0.0.1
 PORT=18431
 CHECK_INTERVAL=60

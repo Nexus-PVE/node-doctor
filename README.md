@@ -32,7 +32,8 @@ Requires Python 3.10+ and systemd. It creates:
 
 - `node-doctor.service`: the dashboard, as the unprivileged user `node-doctor`, heavily sandboxed.
   It listens on `127.0.0.1:18431` because the dashboard has no login. From your laptop:
-  `ssh -L 18431:127.0.0.1:18431 user@your-node`, then open http://localhost:18431.
+  `ssh -L 18441:127.0.0.1:18431 user@your-node`, then open http://localhost:18441
+  (a different local port, because the Pi Desktop copy of Node Doctor uses 18431 on your PC).
 - `node-doctor-collect.timer`: a read-only helper that runs as root once a minute, because the
   Docker socket and `ufw` need root. It runs only `docker ps/inspect/stats/logs`, `timedatectl show`
   and `ufw status`, and writes one JSON file. Container logs are counted, never stored.
