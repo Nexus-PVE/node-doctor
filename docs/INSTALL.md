@@ -17,9 +17,14 @@ command exists.
 
 ## A. Linux node
 
-**You need:** a Linux machine with systemd (Ubuntu, Debian, Raspberry Pi OS, Fedora, Rocky/Alma,
-Arch, openSUSE...), the Pi Node running there in Docker, and `sudo`. Python is installed for you
-if it is missing.
+**You need:** a Linux machine with systemd, the Pi Node running there in Docker, and `sudo`.
+Python 3.8+ is installed for you if it is missing.
+
+Tested on every change: Debian 12/13, Ubuntu 22.04/24.04, Rocky Linux 9, Fedora, Arch Linux and
+openSUSE Tumbleweed (x86-64), plus Debian 12 and Ubuntu 24.04 on ARM64. Raspberry Pi OS 64-bit,
+AlmaLinux/RHEL 9 and Ubuntu-based systems should work too. **Not supported:** Debian 11,
+Ubuntu 20.04, RHEL/Rocky/Alma 8, openSUSE Leap 15 (Python too old), and systems without systemd.
+Full list: [Supported Linux](../README.md#supported-linux).
 
 1. **Install.** On the node, run one of these:
 

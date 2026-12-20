@@ -122,9 +122,20 @@ function renderStatus(s) {
 function renderDetails(r) {
   const i = r.info || {};
   const rows = [];
+  const sync = (r.checks || []).find((c) => c.id === "sync");
+  if (sync && sync.status !== "unknown") {
+    const lag = r.lag;
+    // Green "in sync", red otherwise; a paused Pi network is not the node's fault, so amber.
+    const stall = !!i.network_stall_s;
+    const ok = sync.status === "ok" && !stall;
+    const text = stall ? "waiting · Pi network paused"
+      : ok ? "in sync ✓"
+      : `NOT in sync ✗${lag != null ? ` · ${plural(lag, "ledger")} behind` : ""}`;
+    rows.push(["status", text, `st ${stall ? "warn" : ok ? "ok" : "fail"} strong`]);
+  }
   if (r.local_ledger !== null) rows.push(["this node", r.local_ledger.toLocaleString()]);
   if (r.public_ledger !== null) rows.push(["mainnet", r.public_ledger.toLocaleString()]);
-  if (r.lag !== null && r.lag !== undefined) rows.push(["behind", plural(r.lag, "ledger")]);
+  if (r.lag !== null && r.lag !== undefined) rows.push(["behind", plural(r.lag, "ledger"), r.lag > 0 ? "behind-n strong" : "st ok strong"]);
   if (i.last_close_age_s !== undefined) rows.push(["last close", `${dur(i.last_close_age_s)} ago`]);
   if (i.protocol !== undefined) {
     let v = String(i.protocol);
@@ -138,7 +149,7 @@ function renderDetails(r) {
   const dl = $("details");
   dl.replaceChildren();
   if (!rows.length) { dl.append(el("dd", { class: "empty" }, "No node details yet.")); return; }
-  for (const [k, v] of rows) dl.append(el("dt", {}, k), el("dd", { title: v }, v));
+  for (const [k, v, cls] of rows) dl.append(el("dt", {}, k), el("dd", cls ? { title: v, class: cls } : { title: v }, v));
 }
 
 function meter(label, pct, text, warn = 80, fail = 92) {
@@ -158,6 +169,10 @@ function renderSystem(s) {
   const h = s.host;
   const f = s.facts;
   if (!h && !f) { box.append(el("p", { class: "note" }, NO_HOST[s.mode] || NO_HOST.container)); return; }
+  if (h && (h.os || h.kernel)) {
+    const os = [h.os, h.kernel && `kernel ${h.kernel}`].filter(Boolean).join(" · ");
+    box.append(el("p", { class: "sysos", title: os }, os));
+  }
   if (h) {
     if (h.load) {
       const pct = (100 * h.load[0]) / (h.cpus || 1);
@@ -169,10 +184,6 @@ function renderSystem(s) {
   for (const d of (f && f.disks) || []) {
     const name = d.path === "/" ? "disk /" : "data";
     box.append(meter(name, d.used_pct, `${d.used_pct.toFixed(0)}% ${gb(d.free)} free`, 85, 95));
-  }
-  if (h && (h.os || h.kernel)) {
-    const os = [h.os, h.kernel && `kernel ${h.kernel}`].filter(Boolean).join(" · ");
-    box.append(el("p", { class: "small sysos", title: os }, os));
   }
   const line = [];
   if (f && f.clock && f.clock.synced !== undefined && f.clock.synced !== null) line.push(`clock ${f.clock.synced ? "synced (NTP)" : "NOT synced"}`);
