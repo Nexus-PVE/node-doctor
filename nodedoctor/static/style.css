@@ -9,6 +9,7 @@
   --ok: #4ade80;
   --warn: #facc15;
   --name: #fb923c;     /* node name in the top bar */
+  --orange: #fb923c;   /* ledgers behind */
   --fail: #f87171;
   --unknown: #94a3b4;
   --track: #1b2530;
@@ -60,7 +61,7 @@
 :root[data-theme="paper"] {       /* light */
   color-scheme: light;
   --bg: #f4f1ea; --panel: #fbf9f4; --line: #c9c2b4; --text: #23262b; --dim: #59606b;
-  --name: #b45309; --accent: #0b6b7a; --ok: #1b7a3a; --warn: #8a5a00; --fail: #b42318; --unknown: #59606b;
+  --name: #b45309; --orange: #b45309; --accent: #0b6b7a; --ok: #1b7a3a; --warn: #8a5a00; --fail: #b42318; --unknown: #59606b;
   --track: #e2ddd2; --focus: #0b6b7a;
   --bar: #e9e5db; --btn: #ece8de; --btn-hover: #ddd7ca; --input: #ffffff;
   --prim: #0b6b7a; --prim-hover: #095865; --prim-text: #ffffff;
@@ -198,6 +199,7 @@ kbd {
 .meters { display: grid; gap: 5px; align-content: start; overflow: auto; }
 .sysos { color: var(--text); font-size: 1.15rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0 0 4px; }
 .kv dd.strong { font-weight: 700; }
+.kv dd.behind-n { color: var(--orange); }
 .meter { display: grid; grid-template-columns: 6ch minmax(0, 1fr) 15ch; gap: 8px; align-items: center; }
 .meter .bar {
   height: 10px; background: var(--track); border-radius: 1px; overflow: hidden; position: relative;

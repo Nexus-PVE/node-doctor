@@ -135,7 +135,7 @@ function renderDetails(r) {
   }
   if (r.local_ledger !== null) rows.push(["this node", r.local_ledger.toLocaleString()]);
   if (r.public_ledger !== null) rows.push(["mainnet", r.public_ledger.toLocaleString()]);
-  if (r.lag !== null && r.lag !== undefined) rows.push(["behind", plural(r.lag, "ledger")]);
+  if (r.lag !== null && r.lag !== undefined) rows.push(["behind", plural(r.lag, "ledger"), r.lag > 0 ? "behind-n strong" : "st ok strong"]);
   if (i.last_close_age_s !== undefined) rows.push(["last close", `${dur(i.last_close_age_s)} ago`]);
   if (i.protocol !== undefined) {
     let v = String(i.protocol);
