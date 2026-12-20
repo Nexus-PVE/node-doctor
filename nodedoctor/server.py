@@ -23,10 +23,11 @@ from . import alerts, checks, doctor, metrics, selfupdate, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.6.3"
+VERSION = "0.6.4"
 STORE_EVERY = 15.0   # seconds between stored samples when checks run faster
 PUBLIC_EVERY = 10.0  # seconds between asks to the public Pi API
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
+API_VERSION_URL = "https://api.github.com/repos/Nexus-PVE/node-doctor/contents/VERSION?ref=main"
 UPDATE_DIR = "/var/lib/node-doctor/update"
 UPDATE_UNIT = "/etc/systemd/system/node-doctor-update.path"
 
@@ -39,13 +40,24 @@ def version_tuple(v: str) -> tuple:
 
 
 def fetch_latest(timeout: float = 5) -> str:
+    """GitHub's API first (sees a merge within a minute), then the raw file, which GitHub's
+    CDN may serve up to 5 minutes old."""
     import urllib.request
-    req = urllib.request.Request(LATEST_URL, headers={"User-Agent": f"NodeDoctor/{VERSION}"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 (fixed https URL)
-        v = r.read(32).decode("ascii", "replace").strip()
-    if len(version_tuple(v)) != 3:
-        raise ValueError("bad version file")
-    return v
+    last: Exception = ValueError("no source")
+    for url, accept in ((API_VERSION_URL, "application/vnd.github.raw+json"), (LATEST_URL, "")):
+        headers = {"User-Agent": f"NodeDoctor/{VERSION}"}
+        if accept:
+            headers["Accept"] = accept
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 (fixed https URLs)
+                v = r.read(32).decode("ascii", "replace").strip()
+            if len(version_tuple(v)) != 3:
+                raise ValueError("bad version file")
+            return v
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            last = e
+    raise last
 
 
 def default_gateway(route_file: str = "/proc/net/route") -> str:

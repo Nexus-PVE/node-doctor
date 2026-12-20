@@ -15,9 +15,14 @@ version() { PYTHONPATH=/opt/node-doctor python3 -c 'from nodedoctor.server impor
 LATEST_URL=${NODE_DOCTOR_LATEST_URL:-https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION}
 DATA=/var/lib/node-doctor/data
 UPD=/var/lib/node-doctor/update
+# GitHub's API sees a merge within a minute; the raw file can lag up to 5 minutes (CDN cache).
+API_URL=${NODE_DOCTOR_API_URL:-https://api.github.com/repos/Nexus-PVE/node-doctor/contents/VERSION?ref=main}
+_get() {  # url [header]
+  if command -v curl >/dev/null; then curl -fsSL --max-time 20 ${2:+-H "$2"} "$1"; else wget -qO- -T 20 ${2:+--header="$2"} "$1"; fi 2>/dev/null \
+    | head -c 32 | tr -d ' \r\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$'
+}
 latest() {
-  if command -v curl >/dev/null; then curl -fsSL --max-time 20 "$LATEST_URL"; else wget -qO- -T 20 "$LATEST_URL"; fi 2>/dev/null \
-    | head -c 32 | tr -d ' \r\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true
+  _get "$API_URL" "Accept: application/vnd.github.raw+json" || _get "$LATEST_URL" || true
 }
 newer() { [ -n "$2" ] && [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$2" ]; }
 # Status for the dashboard: root-owned folder, written atomically, never through a link.

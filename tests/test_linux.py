@@ -370,6 +370,29 @@ class FastIntervalTest(unittest.TestCase):
         self.assertEqual(settings.validate({"CHECK_INTERVAL": "1"}, {})["CHECK_INTERVAL"], "1")
 
 
+class FetchLatestTest(unittest.TestCase):
+    def test_api_first_then_raw(self):
+        seen = []
+
+        class Resp:
+            def __init__(self, body): self.body = body
+            def read(self, n): return self.body
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake_open(req, timeout):
+            seen.append((req.full_url, req.get_header("Accept")))
+            if "api.github.com" in req.full_url:
+                raise OSError("rate limited")
+            return Resp(b"9.9.9\n")
+
+        with unittest.mock.patch("urllib.request.urlopen", fake_open):
+            self.assertEqual(server.fetch_latest(), "9.9.9")
+        self.assertIn("api.github.com", seen[0][0])
+        self.assertEqual(seen[0][1], "application/vnd.github.raw+json")
+        self.assertIn("raw.githubusercontent.com", seen[1][0])
+
+
 class OsInfoTest(unittest.TestCase):
     def _info(self, text):
         with tempfile.NamedTemporaryFile("w", delete=False) as f:
