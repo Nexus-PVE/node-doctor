@@ -142,7 +142,7 @@ class DemoApp(App):
         s = super().status()
         s["demo"] = True
         s["mode"] = "native"
-        s["host"] = {"hostname": "pi-node-01", "cpus": 4, "load": [0.82, 0.74, 0.69], "uptime_s": 3 * 86400 + 7 * 3600,
+        s["host"] = {"hostname": "pi-node-01", "os": "Debian 13", "kernel": "6.12.48+deb13-amd64", "cpus": 4, "load": [0.82, 0.74, 0.69], "uptime_s": 3 * 86400 + 7 * 3600,
                      "mem_total": 16.7e9, "mem_used_pct": 71.3, "swap_total": 4.3e9, "swap_used_pct": 27.9}
         return s
 

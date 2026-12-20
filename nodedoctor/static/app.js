@@ -49,7 +49,11 @@ function beat() {
   const l = $("live");
   l.classList.remove("beat"); void l.offsetWidth; l.classList.add("beat");
 }
+// Checks every few seconds: poll every second, no panel flash, steady "live" text.
+const fast = () => !!(lastStatus && lastStatus.interval < 10);
+let histAt = 0;
 function tick() {
+  if (fast()) { if (!["lost", "busy"].includes($("live").dataset.state)) setLive("ok", `live · every ${lastStatus.interval} s`); return; }
   if (loading || ["lost", "busy"].includes($("live").dataset.state)) return;
   const left = Math.round(nextCheck - (Date.now() / 1000 + skew));
   const narrow = window.innerWidth < 1150;
@@ -165,6 +169,10 @@ function renderSystem(s) {
   for (const d of (f && f.disks) || []) {
     const name = d.path === "/" ? "disk /" : "data";
     box.append(meter(name, d.used_pct, `${d.used_pct.toFixed(0)}% ${gb(d.free)} free`, 85, 95));
+  }
+  if (h && (h.os || h.kernel)) {
+    const os = [h.os, h.kernel && `kernel ${h.kernel}`].filter(Boolean).join(" · ");
+    box.append(el("p", { class: "small sysos", title: os }, os));
   }
   const line = [];
   if (f && f.clock && f.clock.synced !== undefined && f.clock.synced !== null) line.push(`clock ${f.clock.synced ? "synced (NTP)" : "NOT synced"}`);
@@ -332,7 +340,9 @@ async function load() {
   loading = true;
   let s, h;
   try {
-    [s, h] = await Promise.all([getJSON("api/status"), getJSON("api/history")]);
+    const wantHist = !lastHistory || Date.now() - histAt >= 10000;
+    [s, h] = await Promise.all([getJSON("api/status"), wantHist ? getJSON("api/history") : null]);
+    if (h) histAt = Date.now();
   } catch (e) {
     loading = false;
     misses += 1;
@@ -347,18 +357,17 @@ async function load() {
   $("live").title = "";
   try {
     renderStatus(s);
-    lastHistory = h.samples;
-    renderHistory(lastHistory);
+    if (h) { lastHistory = h.samples; renderHistory(lastHistory); }
   } catch (e) {
     console.error(e);   // a display bug, not a lost connection
   }
   if (s.report.checked_at !== lastChecked) {
-    if (lastChecked) document.querySelectorAll(".panel").forEach((p) => { p.classList.remove("flash"); void p.offsetWidth; p.classList.add("flash"); });
+    if (lastChecked && !fast()) document.querySelectorAll(".panel").forEach((p) => { p.classList.remove("flash"); void p.offsetWidth; p.classList.add("flash"); });
     lastChecked = s.report.checked_at;
   }
   loading = false;
   if (["lost", "busy"].includes($("live").dataset.state)) setLive("ok", "live");
-  beat();
+  if (!fast()) beat();
   tick();
 }
 
@@ -872,8 +881,9 @@ document.addEventListener("keydown", (e) => {
 let rt;
 window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => renderChart(lastHistory), 150); });
 
-load();
+load().finally(poll);
 loadUpdate();
 setInterval(loadUpdate, 30 * 60 * 1000);
-setInterval(load, 10000);   // reads stored results only; the node is checked on the server's interval
+// Reads results only; the node is checked on the server's interval.
+function poll() { setTimeout(async () => { await load(); poll(); }, fast() ? 1000 : 10000); }
 setInterval(tick, 1000);

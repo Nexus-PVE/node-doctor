@@ -324,6 +324,73 @@ class SystemChecksTest(unittest.TestCase):
         self.assertTrue(any("docker start" in s for s in d["steps"]))
 
 
+class FastIntervalTest(unittest.TestCase):
+    """CHECK_INTERVAL 1 s: the public API is asked at most every 10 s, history every 15 s."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_public_cached_and_samples_thinned(self):
+        calls = []
+        inner = fake_fetch()
+
+        def counting(url, timeout):
+            calls.append(url)
+            return inner(url, timeout)
+
+        cfg = dict(CFG, interval=1, ai_base_url="", ai_model="", port_scan=False)
+        store = Store(str(Path(self.tmp.name) / "f.db"))
+        app = server.App(cfg, store, counting, up)
+        for _ in range(5):
+            r = app.check_once()
+        pub = [u for u in calls if u.startswith(CFG["public_url"])]
+        self.assertEqual(len(pub), len(set(pub)))          # each public URL fetched once
+        self.assertEqual(len(store.history()), 1)          # one stored sample, not five
+        self.assertEqual(app.status()["report"]["checked_at"], r["checked_at"])  # newest shown
+
+    def test_level_change_is_always_stored(self):
+        cfg = dict(CFG, interval=1, ai_base_url="", ai_model="", port_scan=False)
+        store = Store(str(Path(self.tmp.name) / "g.db"))
+        inner, down = fake_fetch(), []
+
+        def fetch(url, timeout):
+            if down and url.startswith(CFG["horizon_url"]):
+                raise OSError("refused")               # node API stops answering
+            return inner(url, timeout)
+
+        app = server.App(cfg, store, fetch, up)
+        app.check_once()
+        down.append(1)
+        app.check_once()
+        self.assertEqual(len(store.history()), 2)
+
+    def test_interval_setting_accepts_1(self):
+        from nodedoctor import settings
+        self.assertEqual(settings.validate({"CHECK_INTERVAL": "1"}, {})["CHECK_INTERVAL"], "1")
+
+
+class OsInfoTest(unittest.TestCase):
+    def _info(self, text):
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write(text)
+        self.addCleanup(os.unlink, f.name)
+        return system.os_info(f.name)
+
+    def test_debian(self):
+        i = self._info('PRETTY_NAME="Debian GNU/Linux 13 (trixie)"\nNAME="Debian GNU/Linux"\nVERSION_ID="13"\n')
+        self.assertEqual(i["os"], "Debian 13")
+        self.assertTrue(i["kernel"])
+
+    def test_ubuntu_and_arch(self):
+        self.assertEqual(self._info('NAME="Ubuntu"\nVERSION_ID="24.04"\n')["os"], "Ubuntu 24.04")
+        self.assertEqual(self._info('NAME="Arch Linux"\nPRETTY_NAME="Arch Linux"\n')["os"], "Arch Linux")
+
+    def test_missing_file(self):
+        i = system.os_info("/nonexistent/os-release")
+        self.assertNotIn("os", i)
+
+
 class PortScanTest(unittest.TestCase):
     def test_scan_range(self):
         ports = checks.scan_ports("node", lambda h, p, t: p == 31402, 1)

@@ -10,7 +10,7 @@
 </head>
 <body>
 <header class="topbar">
-  <h1><img class="logo" src="icon.svg" alt="" width="34" height="34"><span class="brand">Linux Node Doctor</span> <span id="version" class="dim"></span></h1>
+  <h1><img class="logo" src="icon.svg" alt="" width="40" height="40"><span class="brand">Linux Node Doctor</span> <span id="version" class="dim"></span></h1>
   <button id="upd-tag" type="button" class="tag newver" hidden title="A newer version is available. Open Settings to update.">update</button>
   <span class="sep" aria-hidden="true">│</span>
   <span id="where" class="tag where" title="Which copy of Node Doctor this page belongs to"></span>
@@ -63,9 +63,9 @@
     <ul id="checks" class="checks"></ul>
   </section>
 
-  <section class="panel p-node" aria-labelledby="t-node">
-    <h2 class="ptitle" id="t-node">ledger</h2>
-    <dl id="details" class="kv"></dl>
+  <section class="panel p-system" aria-labelledby="t-system">
+    <h2 class="ptitle" id="t-system">system</h2>
+    <div id="system" class="meters"></div>
   </section>
 
   <section class="panel p-sync" aria-labelledby="t-sync">
@@ -73,9 +73,14 @@
     <div id="chart" class="chart" role="img" aria-label="Sync lag over the last 24 hours"></div>
   </section>
 
-  <section class="panel p-system" aria-labelledby="t-system">
-    <h2 class="ptitle" id="t-system">system</h2>
-    <div id="system" class="meters"></div>
+  <section class="panel p-events" aria-labelledby="t-events">
+    <h2 class="ptitle" id="t-events">events</h2>
+    <ol id="events" class="events"></ol>
+  </section>
+
+  <section class="panel p-node" aria-labelledby="t-node">
+    <h2 class="ptitle" id="t-node">ledger</h2>
+    <dl id="details" class="kv"></dl>
   </section>
 
   <section class="panel p-container" aria-labelledby="t-container">
@@ -88,11 +93,6 @@
     <p class="peers" id="peers-line" hidden><span class="dim">peers</span> <span id="peers">--</span></p>
     <ul id="ports" class="ports" aria-label="Ports 31400 to 31409"></ul>
     <p id="fw" class="dim small"></p>
-  </section>
-
-  <section class="panel p-events" aria-labelledby="t-events">
-    <h2 class="ptitle" id="t-events">events</h2>
-    <ol id="events" class="events"></ol>
   </section>
 
   <section class="panel p-doctor" aria-labelledby="t-doctor">
@@ -142,10 +142,10 @@
       <p class="help" id="h-SSH_TARGET">Used by the Terminal button. Empty = the node address. An alias from your ~/.ssh/config works too.</p>
 
       <label for="f-CHECK_INTERVAL">Check every</label>
-      <select id="f-CHECK_INTERVAL" name="CHECK_INTERVAL">
-        <option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option>
+      <select id="f-CHECK_INTERVAL" name="CHECK_INTERVAL" aria-describedby="h-CHECK_INTERVAL">
+        <option value="1">1 second (live)</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option>
       </select>
-      <p class="help"></p>
+      <p class="help" id="h-CHECK_INTERVAL">1 second checks your node continuously. The public Pi network is still asked only every 10 s, and history keeps one sample per 15 s.</p>
 
       <label for="f-EXPECT_INBOUND">Incoming connections</label>
       <select id="f-EXPECT_INBOUND" name="EXPECT_INBOUND" aria-describedby="h-EXPECT_INBOUND">

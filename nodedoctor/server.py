@@ -23,7 +23,9 @@ from . import alerts, checks, doctor, metrics, selfupdate, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.6.1"
+VERSION = "0.6.2"
+STORE_EVERY = 15.0   # seconds between stored samples when checks run faster
+PUBLIC_EVERY = 10.0  # seconds between asks to the public Pi API
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
 UPDATE_DIR = "/var/lib/node-doctor/update"
 UPDATE_UNIT = "/etc/systemd/system/node-doctor-update.path"
@@ -101,7 +103,7 @@ def load_config(env: dict | None = None, resolve: bool | None = None) -> dict:
         "peer_port": int(e.get("NODE_PEER_PORT", "31402") or 31402),
         "core_admin_url": e.get("CORE_ADMIN_URL", "").strip() if e.get("PEER_DETAILS", "off") == "on" else "",
         "public_url": e.get("PUBLIC_HORIZON_URL", "https://api.mainnet.minepi.com"),
-        "interval": max(15, int(e.get("CHECK_INTERVAL", "60") or 60)),
+        "interval": max(1, int(e.get("CHECK_INTERVAL", "60") or 60)),
         "timeout": float(e.get("CHECK_TIMEOUT", "4") or 4),
         "ai_mode": e.get("AI_MODE", "rules"),
         "ai_base_url": e.get("AI_BASE_URL", ""),
@@ -225,6 +227,9 @@ class App:
         self.agent_fetch = agent_fetch or fetch_agent
         self._remote_cache: tuple[float, dict] | None = None
         self._latest: tuple[float, str] | None = None
+        self._last_report: dict | None = None       # newest check, also when not stored
+        self._stored: tuple[float, str] | None = None  # (time, level) of the last stored sample
+        self._pub_cache: dict = {}
         self.latest_fetch = fetch_latest
         self.update_dir = UPDATE_DIR
         self.update_unit = UPDATE_UNIT
@@ -232,12 +237,13 @@ class App:
         self.restart = restart_via_launcher
         self._self_busy = False
         self._stop = threading.Event()
+        self._wake = threading.Event()   # set to end the current wait early (new interval)
         self.alerter = alerts.Alerter(cfg.get("alert_url", ""))
 
     def _remote(self) -> dict | None:
         """Facts and host stats from a remote agent, cached for one check interval."""
         now = time.time()
-        if self._remote_cache and now - self._remote_cache[0] < 20:
+        if self._remote_cache and now - self._remote_cache[0] < min(20.0, self.cfg.get("interval", 60) - 0.5):
             return self._remote_cache[1]
         try:
             data = self.agent_fetch(self.cfg["agent_url"] + "/api/agent/facts",
@@ -297,6 +303,8 @@ class App:
             self.cfg[k] = fresh[k]
         self.alerter = alerts.Alerter(self.cfg.get("alert_url", ""))
         self._remote_cache = None
+        if old.get("interval") != fresh.get("interval"):
+            self._wake.set()   # don't sit out the rest of the old interval
         if moved:
             # History from the old target (often "can't reach" before setup) would make the
             # new node look unhealthy for 24 h.
@@ -458,12 +466,32 @@ class App:
         extra = system.system_checks(facts, disk_warn=self.cfg.get("disk_warn", 85.0),
                                      expect_inbound=self.cfg.get("expect_inbound", True),
                                      disk_trend=self.disk_trend())
-        prev = self.store.latest()
-        report = checks.run_checks(self.cfg, self.fetch, self.probe, extra=extra,
+        prev = self._last_report or self.store.latest()
+        report = checks.run_checks(self.cfg, self._fetch_checks, self.probe, extra=extra,
                                    prev_public=(prev or {}).get("public_ledger")).to_dict()
-        self.store.add(report)
+        self._last_report = report
+        # With fast checks (every few seconds) keep one stored sample per STORE_EVERY seconds,
+        # plus every change of health level, so the 7-day history stays small.
+        t, lvl = report["checked_at"], report["level"]
+        if self._stored is None or t - self._stored[0] >= STORE_EVERY or lvl != self._stored[1]:
+            self.store.add(report)
+            self._stored = (t, lvl)
         self.alerter.observe(report)
         return report
+
+    def _fetch_checks(self, url: str, timeout: float):
+        """The checks' fetch. The public Pi API is asked at most every PUBLIC_EVERY seconds,
+        so a 1 s interval does not flood a shared public service."""
+        pub = self.cfg.get("public_url", "").rstrip("/")
+        if not pub or not url.startswith(pub):
+            return self.fetch(url, timeout)
+        now = time.time()
+        hit = self._pub_cache.get(url)
+        if hit and now - hit[0] < PUBLIC_EVERY:
+            return hit[1]
+        data = self.fetch(url, timeout)
+        self._pub_cache[url] = (now, data)
+        return data
 
     def loop(self) -> None:
         while not self._stop.is_set():
@@ -471,10 +499,11 @@ class App:
                 self.check_once()
             except Exception as e:  # noqa: BLE001 - keep the loop alive
                 print(f"check failed: {type(e).__name__}: {e}", flush=True)
-            self._stop.wait(self.cfg["interval"])
+            self._wake.wait(self.cfg["interval"])
+            self._wake.clear()
 
     def status(self) -> dict:
-        latest = self.store.latest() or self.check_once()
+        latest = self._last_report or self.store.latest() or self.check_once()
         up = self.store.uptime()
         hist = self.store.history()
         span = (hist[-1]["t"] - hist[0]["t"]) if len(hist) > 1 else 0

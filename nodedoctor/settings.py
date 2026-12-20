@@ -134,7 +134,7 @@ FIELDS = {
     "REMOTE_AGENT_TOKEN": lambda v: v.strip()[:200],
     "CONTAINER_NAME": _container,
     "SSH_TARGET": _ssh,
-    "CHECK_INTERVAL": _choice("30", "60", "300"),
+    "CHECK_INTERVAL": _choice("1", "30", "60", "300"),
     "EXPECT_INBOUND": _choice("on", "off"),
     "DISK_WARN": _int_range(50, 98, "Disk warning"),
     "ALERT_WEBHOOK_URL": _alert,
