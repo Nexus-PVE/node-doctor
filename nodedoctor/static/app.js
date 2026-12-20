@@ -452,6 +452,15 @@ async function saveSettings(ev) {
       $("settings-error").textContent = d.error || "Could not save.";
       return;
     }
+    const parts = ["Saved."];
+    if (d.REMOTE_AGENT_TOKEN_end && body.REMOTE_AGENT_TOKEN) parts.push(`Agent token ends in …${d.REMOTE_AGENT_TOKEN_end}.`);
+    if (d.AGENT_URL) parts.push(`Reading facts from ${d.AGENT_URL}.`);
+    const msg = $("settings-error");
+    msg.classList.add("ok-msg");
+    msg.textContent = parts.join(" ");
+    await new Promise((r) => setTimeout(r, 1200));
+    msg.classList.remove("ok-msg");
+    msg.textContent = "";
     $("settings").close();
     await recheck();
   } catch (e) {

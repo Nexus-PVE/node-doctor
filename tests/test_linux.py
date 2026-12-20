@@ -416,6 +416,13 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertFalse(self.app.update_info()["newer"])
 
+    def test_token_without_agent_address_is_refused(self):
+        code, body = self.post({"REMOTE_AGENT_TOKEN": "x" * 32})
+        self.assertEqual(code, 400)
+        self.assertIn("agent address", body["error"])
+        code, _ = self.post({"REMOTE_AGENT_TOKEN": "x" * 32, "AGENT_URL": "http://10.0.0.5:18432"})
+        self.assertEqual(code, 200)
+
     def test_settings_survive_restart(self):
         self.post({"NODE_HOST": "10.9.9.9"})
         saved = self.st.load(self.tmp.name)

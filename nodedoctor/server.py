@@ -23,7 +23,7 @@ from . import alerts, checks, doctor, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
 UPDATE_DIR = "/var/lib/node-doctor/update"
 UPDATE_UNIT = "/etc/systemd/system/node-doctor-update.path"
@@ -239,6 +239,10 @@ class App:
         before = settings.load(self.cfg["data_dir"])
         values = settings.validate(new, before)
         fresh = load_config({**os.environ, **values}, resolve=True)
+        tok = str(new.get("REMOTE_AGENT_TOKEN") or "") if isinstance(new, dict) else ""
+        if tok and tok != "-" and not fresh.get("agent_url"):
+            raise ValueError("Enter the Linux node agent address too, e.g. http://192.168.1.20:18432. "
+                             "The token is only used to talk to that agent.")
         settings.save(self.cfg["data_dir"], values)
         # Same base on both sides, so only the user's own change can move the target.
         old = load_config({**os.environ, **before}, resolve=True)

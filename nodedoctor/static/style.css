@@ -224,6 +224,7 @@ dialog h2 { color: var(--accent); font-size: 1.1rem; margin-bottom: 4px; }
 .fields input:focus-visible, .fields select:focus-visible { border-color: var(--accent); }
 .fields input[aria-invalid="true"] { border-color: var(--fail); }
 .error { color: var(--fail); min-height: 1.4em; margin-top: 4px; }
+.error.ok-msg { color: var(--ok); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 dialog[data-mode="native"] .only-remote:not(.only-native),
 dialog[data-mode="remote"] .only-native:not(.only-remote),
