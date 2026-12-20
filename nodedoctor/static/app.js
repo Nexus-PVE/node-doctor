@@ -93,7 +93,8 @@ function renderStatus(s) {
     .sort((a, b) => (RANK[a[0].status] ?? 2) - (RANK[b[0].status] ?? 2) || a[1] - b[1]).map((x) => x[0]);
   for (const c of sorted) {
     const li = el("li", { class: c.status });
-    const text = c.status === "ok" ? (OK_SHORT[c.id] || "ok") : c.detail;
+    let text = c.status === "ok" ? (OK_SHORT[c.id] || "ok") : c.detail;
+    if (c.id === "peers" && c.status === "ok" && peerText(r, s)) text = peerText(r, s);
     li.append(el("span", { class: `st ${c.status}` }, TAG[c.status] || c.status),
       el("span", { class: "name" }, c.label), el("span", { class: "detail", title: c.detail }, text));
     ul.append(li);
@@ -192,15 +193,21 @@ function renderContainer(s) {
   if (f.stale) box.append(el("p", { class: "st warn small" }, `helper data ${dur(f.age_s)} old`));
 }
 
-function renderPorts(r, s) {
-  // peers: one home, here. Container facts (helper/agent) or the node's own peer info.
+function peerText(r, s) {
   const i = r.info || {}, c = (s.facts && s.facts.container) || {};
-  let peers = "unknown (needs the helper or agent)";
-  if (c.peers_in !== undefined) peers = `${c.peers_in} incoming · ${c.peers_out} outgoing`;
-  else if (i.peers_in !== undefined) peers = `${i.peers_in} incoming · ${i.peers_out} outgoing`;
-  else if (i.peers_authenticated !== undefined) peers = `${i.peers_authenticated} connected`;
-  else if (i.peers_error) peers = i.peers_error;
-  $("peers").textContent = peers;
+  if (c.peers_in !== undefined) return `${c.peers_in} incoming · ${c.peers_out} outgoing`;
+  if (i.peers_in !== undefined) return `${i.peers_in} incoming · ${i.peers_out} outgoing`;
+  if (i.peers_authenticated !== undefined) return `${i.peers_authenticated} connected`;
+  return "";
+}
+
+function renderPorts(r, s) {
+  // Peer counts have one home: the "Peer connections" check. Only when that check is missing
+  // (no helper or agent) does the network panel show what the node itself reports.
+  const hasCheck = r.checks.some((c) => c.id === "peers");
+  const pt = peerText(r, s) || (r.info || {}).peers_error || "";
+  $("peers-line").hidden = hasCheck || !pt;
+  $("peers").textContent = pt;
   const ul = $("ports");
   ul.replaceChildren();
   const ports = (r.info || {}).ports;
