@@ -150,6 +150,7 @@ kbd {
 .note { color: var(--dim); }
 
 /* ports */
+.peers { margin-bottom: 6px; } .peers .dim { display: inline-block; width: 6ch; }
 .ports { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
 .ports li { border: 1px solid var(--line); border-radius: 2px; text-align: center; padding: 2px 0; font-size: 0.93rem; }
 .ports li.open { border-color: #2f8f55; color: var(--ok); }

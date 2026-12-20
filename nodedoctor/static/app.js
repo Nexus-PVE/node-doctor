@@ -12,6 +12,13 @@ const NO_HOST = {
   native: "Host facts are switched off (HOST_STATS).",
   remote: "The agent sent no host facts.",
 };
+// When a check passes, its row says only this; the numbers live in the panel that owns them
+// (ledger, network, container, system). Problems show the full explanation.
+const OK_SHORT = {
+  sync: "in sync", peer: "reachable", horizon: "answering", history: "answering",
+  public: "reachable", container: "running", peers: "connected", disk: "enough space", clock: "synced",
+};
+const RANK = { fail: 0, warn: 1, unknown: 2, ok: 3 };
 const PORT_NAME = { 31401: "horizon", 31402: "peer", 31403: "history" };
 
 function el(tag, attrs = {}, text) {
@@ -72,19 +79,23 @@ function renderStatus(s) {
   $("score-num").textContent = r.level === "unknown" ? "--" : r.score;
   $("headline").textContent = r.unreachable ? "Can't reach your node" : (HEAD[r.level] || HEAD.unknown);
   const bits = [];
-  if (r.lag !== null && r.lag !== undefined) bits.push(`${plural(r.lag, "ledger")} behind`);
   if (s.uptime_24h !== null) {
     const fullDay = (s.monitored_seconds || 0) >= 23 * 3600;
     bits.push(`healthy ${s.uptime_24h}% ${fullDay ? "of 24 h" : "since monitoring started"}`);
   }
+  const okN = r.checks.filter((c) => c.status === "ok").length;
+  bits.unshift(okN === r.checks.length ? `all ${okN} checks OK` : `${okN} of ${r.checks.length} checks OK`);
   $("uptime").textContent = bits.join(" · ");
 
   const ul = $("checks");
   ul.replaceChildren();
-  for (const c of r.checks) {
+  const sorted = r.checks.map((c, i) => [c, i])
+    .sort((a, b) => (RANK[a[0].status] ?? 2) - (RANK[b[0].status] ?? 2) || a[1] - b[1]).map((x) => x[0]);
+  for (const c of sorted) {
     const li = el("li", { class: c.status });
+    const text = c.status === "ok" ? (OK_SHORT[c.id] || "ok") : c.detail;
     li.append(el("span", { class: `st ${c.status}` }, TAG[c.status] || c.status),
-      el("span", { class: "name" }, c.label), el("span", { class: "detail", title: c.detail }, c.detail));
+      el("span", { class: "name" }, c.label), el("span", { class: "detail", title: c.detail }, text));
     ul.append(li);
   }
   renderDetails(r);
@@ -99,8 +110,9 @@ function renderStatus(s) {
 function renderDetails(r) {
   const i = r.info || {};
   const rows = [];
-  if (r.local_ledger !== null) rows.push(["ledger", r.local_ledger.toLocaleString()]);
+  if (r.local_ledger !== null) rows.push(["this node", r.local_ledger.toLocaleString()]);
   if (r.public_ledger !== null) rows.push(["mainnet", r.public_ledger.toLocaleString()]);
+  if (r.lag !== null && r.lag !== undefined) rows.push(["behind", plural(r.lag, "ledger")]);
   if (i.last_close_age_s !== undefined) rows.push(["last close", `${dur(i.last_close_age_s)} ago`]);
   if (i.protocol !== undefined) {
     let v = String(i.protocol);
@@ -108,14 +120,9 @@ function renderDetails(r) {
     rows.push(["protocol", v]);
   }
   if (i.ingest_lag !== undefined) rows.push(["ingest lag", plural(i.ingest_lag, "ledger")]);
-  const c = (lastFacts && lastFacts.container) || {};
-  if (i.peers_in !== undefined) rows.push(["peers", `${i.peers_in} in · ${i.peers_out} out`]);
-  else if (c.peers_in !== undefined) rows.push(["peers", `${c.peers_in} in · ${c.peers_out} out`]);
-  else if (i.peers_authenticated !== undefined) rows.push(["peers", String(i.peers_authenticated)]);
   if (i.core_state) rows.push(["core state", i.core_state]);
   if (i.core_version) rows.push(["core", i.core_version]);
   if (i.horizon_version) rows.push(["horizon", i.horizon_version]);
-  if (i.peers_error) rows.push(["peer info", i.peers_error]);
   const dl = $("details");
   dl.replaceChildren();
   if (!rows.length) { dl.append(el("dd", { class: "empty" }, "No node details yet.")); return; }
@@ -174,7 +181,6 @@ function renderContainer(s) {
     add("up", dur(age));
   }
   add("restarts", String(c.restarts ?? 0));
-  if (c.peers_in !== undefined) add("peers", `${c.peers_in} in · ${c.peers_out} out`);
   if (c.cpu_pct !== undefined) {
     const cores = s.host && s.host.cpus;
     add("cpu", cores ? `${(c.cpu_pct / 100).toFixed(1)} of ${cores} cores` : `${c.cpu_pct}%`);
@@ -187,6 +193,14 @@ function renderContainer(s) {
 }
 
 function renderPorts(r, s) {
+  // peers: one home, here. Container facts (helper/agent) or the node's own peer info.
+  const i = r.info || {}, c = (s.facts && s.facts.container) || {};
+  let peers = "unknown (needs the helper or agent)";
+  if (c.peers_in !== undefined) peers = `${c.peers_in} incoming · ${c.peers_out} outgoing`;
+  else if (i.peers_in !== undefined) peers = `${i.peers_in} incoming · ${i.peers_out} outgoing`;
+  else if (i.peers_authenticated !== undefined) peers = `${i.peers_authenticated} connected`;
+  else if (i.peers_error) peers = i.peers_error;
+  $("peers").textContent = peers;
   const ul = $("ports");
   ul.replaceChildren();
   const ports = (r.info || {}).ports;
@@ -232,7 +246,7 @@ function renderHistory(samples) {
   for (const e of ev.slice(-8).reverse()) {
     const li = el("li");
     li.append(el("time", {}, hhmm(e.t)), el("span", { class: `st ${e.level}` }, TAG[e.level] || e.level));
-    li.append(document.createTextNode(e.lag !== null ? ` lag ${e.lag}` : " no ledger"));
+    li.append(document.createTextNode(e.lag !== null ? ` ${plural(e.lag, "ledger")} behind` : " no ledger"));
     ol.append(li);
   }
   renderChart(samples);
