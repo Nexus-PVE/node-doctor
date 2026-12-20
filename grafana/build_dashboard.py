@@ -74,7 +74,7 @@ P.append(stat("Protocol upgrade",
     thresholds=[{"color":R,"value":None},{"color":G,"value":0}]))
 P.append(stat("Upgrade vote",f"max(node_doctor_upgrade_pending{SEL})",15,40,w=4,mappings=[{"type":"value","options":{"0":{"text":"none"},"1":{"text":"YES"}}}],thresholds=[{"color":G,"value":None},{"color":B,"value":1}],color_mode="value",
     desc="This node itself has a protocol upgrade vote armed. Usually none on a non-validator node."))
-P.append(stat("Last check",f"time() - max(node_doctor_last_check_timestamp_seconds{SEL})",19,40,w=5,unit="s",thresholds=[{"color":G,"value":None},{"color":Y,"value":600},{"color":R,"value":1800}],desc="Seconds since Node Doctor last checked. Large = Node Doctor itself stopped.",color_mode="value"))
+P.append(stat("Last check",f"time() - max(node_doctor_last_check_timestamp_seconds{SEL})",19,40,w=5,unit="s",decimals=0,thresholds=[{"color":G,"value":None},{"color":Y,"value":600},{"color":R,"value":1800}],desc="Seconds since Node Doctor last checked. Large = Node Doctor itself stopped.",color_mode="value"))
 dash={"title":"Linux Node Doctor","uid":"linux-node-doctor","description":"Pi Node health from Linux Node Doctor's /metrics. Read-only.","tags":["pi-node","linux-node-doctor"],
  "timezone":"browser","schemaVersion":39,"version":1,"refresh":"30s","time":{"from":"now-24h","to":"now"},"editable":True,"graphTooltip":1,
  "links":[{"title":"Linux Node Doctor","url":"https://github.com/Nexus-PVE/node-doctor","type":"link","targetBlank":True,"icon":"external link"}],

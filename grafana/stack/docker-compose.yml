@@ -1,0 +1,44 @@
+# Prometheus + Grafana with the Linux Node Doctor dashboard already loaded.
+# Run on the machine where Linux Node Doctor is installed (it answers on 127.0.0.1:18431):
+#   cd grafana/stack && cp .env.example .env && nano .env && docker compose up -d
+# Then open http://<this machine's IP>:3000 and sign in as admin.
+name: lnd-grafana
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    network_mode: host            # to reach Node Doctor on 127.0.0.1:18431
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${RETENTION:-30d}
+      - --web.listen-address=127.0.0.1:9090   # this machine only
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    mem_limit: 192m
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    restart: unless-stopped
+    network_mode: host
+    depends_on: [prometheus]
+    environment:
+      GF_SERVER_HTTP_ADDR: ${GRAFANA_BIND:-0.0.0.0}
+      GF_SERVER_HTTP_PORT: ${GRAFANA_PORT:-3000}
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"   # no plugin downloads; the dashboard needs none
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/linux-node-doctor.json
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ../linux-node-doctor.json:/var/lib/grafana/dashboards/linux-node-doctor.json:ro
+      - grafana-data:/var/lib/grafana
+    mem_limit: 640m
+
+volumes:
+  prometheus-data:
+  grafana-data:
