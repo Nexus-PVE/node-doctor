@@ -106,6 +106,17 @@ Pending: 0 incoming, 4 outgoing
 def seed_history(store: Store, now: float) -> None:
     if store.latest():
         return
+    # Six older days at 5-minute steps, with one outage three days ago and a day with a gap.
+    for i in range(7 * 288, 288, -1):
+        t = now - i * 300
+        if 4 * 288 < i < 4 * 288 + 60:  # Node Doctor itself was off for five hours
+            continue
+        down = 3 * 288 + 20 < i < 3 * 288 + 29
+        store.add({"checked_at": t, "score": 25 if down else 100, "level": "fail" if down else "ok",
+                   "local_ledger": _ledger(t) - (400 if down else 1), "public_ledger": _ledger(t),
+                   "lag": 400 if down else 1,
+                   "checks": [{"id": "sync", "label": "Sync", "status": "fail"},
+                              {"id": "container", "label": "Node container", "status": "fail"}] if down else []})
     for i in range(24 * 60, 0, -1):
         t = now - i * 60
         lag = 1 + int(2 * abs(math.sin(i / 37)))
@@ -113,7 +124,8 @@ def seed_history(store: Store, now: float) -> None:
             lag = 14 + (i - 600) * 2
         level = "ok" if lag <= 10 else "warn" if lag <= 60 else "fail"
         store.add({"checked_at": t, "score": 100 if level == "ok" else 75 if level == "warn" else 25,
-                   "level": level, "local_ledger": _ledger(t) - lag, "public_ledger": _ledger(t), "lag": lag})
+                   "level": level, "local_ledger": _ledger(t) - lag, "public_ledger": _ledger(t), "lag": lag,
+                   "checks": [{"id": "sync", "label": "Sync", "status": "fail"}] if level == "fail" else []})
 
 
 class DemoApp(App):

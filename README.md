@@ -136,6 +136,14 @@ usage tracking. If the dashboard never opens, run `sudo node-doctor report` on t
 its text into the
 [install problem form](https://github.com/Nexus-PVE/node-doctor/issues/new?template=install-problem.yml).
 
+### History
+
+Press **7-day history** under the health strip (key `h`) for uptime over the last 24 hours and
+7 days, a bar per day, and the list of incidents: when each started, how long it lasted and which
+checks failed. Time when Node Doctor itself was not running is shown as not monitored, never as
+healthy. **Copy report** gives the same as plain text to share. The history stays on this machine
+and is kept for 7 days.
+
 ### Network view
 
 Press **Network** (key `n`) for what your own node sees on the network right now: operations per
