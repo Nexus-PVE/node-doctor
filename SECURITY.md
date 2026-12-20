@@ -20,6 +20,17 @@ Only the latest release gets fixes.
 - Dashboard: unprivileged `node-doctor` user, systemd sandbox (`ProtectSystem=strict`, no
   capabilities), loopback-only by default, strict Content-Security-Policy, no third-party code.
 - Helper: root, fixed argument lists (no shell), only `docker ps/inspect/stats/logs`,
-  `timedatectl show` and `ufw status`. It counts log lines and drops their text.
+  `timedatectl show` and `ufw status`, plus `pi-node status` when Pi's CLI is installed
+  (`PINODE_STATUS=off` turns it off; lines naming a seed, secret, private key or passphrase are
+  dropped). It counts log lines and drops their text.
+- Updates: the dashboard can only leave an empty request file (Update now) or save
+  AUTO_UPDATE=on. A root service (`node-doctor-update.service`, started by a path unit and a daily
+  timer) then installs a newer version from the project's GitHub main branch over HTTPS, the same
+  as `sudo node-doctor update`. Automatic updates are off by default because they trust whoever
+  controls the repository with root on your node. The request file is deleted, never read or
+  followed; status is written to a root-owned folder.
+- Terminal: the dashboard only shows an `ssh` command and an `ssh://` link for your own terminal.
+  It has no shell, holds no SSH key and runs no commands. The SSH login setting rejects options and
+  spaces, so a saved value can't smuggle `-o` flags into the command.
 - Agent: separate listener serving one path, bearer token of at least 24 characters, compared in
   constant time. Plain HTTP on the LAN: keep it firewalled to your own PC.

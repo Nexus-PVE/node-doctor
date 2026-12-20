@@ -3,7 +3,9 @@ eyebrow: SoloHost App
 description: >
   Checks a Pi Node running on Linux every minute and explains any problem in plain words.
   Read-only. It never asks for your seed phrase, passphrase or wallet keys.
-footer_hint: Your settings stay on this computer.
+footer_hint: >
+  Your settings stay on this computer. Easier: leave these as they are and use the Settings
+  button inside the app; changes there apply at once, no reinstall needed.
 output_file: .env
 after_save: >
   Saved. Reinstall Node Doctor to apply the new settings.

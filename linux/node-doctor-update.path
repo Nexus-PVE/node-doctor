@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch for the dashboard's Update now request
+Documentation=https://github.com/Nexus-PVE/node-doctor
+
+[Path]
+PathExists=/var/lib/node-doctor/data/update-request
+Unit=node-doctor-update.service
+
+[Install]
+WantedBy=multi-user.target

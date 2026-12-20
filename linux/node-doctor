@@ -2,17 +2,72 @@
 # node-doctor: manage Linux Node Doctor on this machine.
 #   sudo node-doctor update            download the latest release and reinstall (settings kept)
 #   sudo node-doctor update FILE.tar.gz   reinstall from a downloaded release file instead
+#   sudo node-doctor update --check    only say whether a newer version is published
 #   sudo node-doctor uninstall [--purge]   remove it (--purge also deletes /etc/node-doctor)
 #   node-doctor status                 is it running, which version, where to open it
 #   sudo node-doctor token [--new]     print the agent token, or replace it with a new one
 set -eu
+cd / # the shell's folder may have been deleted (e.g. an old unpacked release)
 ENV=/etc/node-doctor/node-doctor.env
 need_root() { [ "$(id -u)" = 0 ] || { echo "error: run with sudo: sudo node-doctor $1" >&2; exit 1; }; }
 version() { PYTHONPATH=/opt/node-doctor python3 -c 'from nodedoctor.server import VERSION; print(VERSION)' 2>/dev/null || echo unknown; }
+LATEST_URL=${NODE_DOCTOR_LATEST_URL:-https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION}
+DATA=/var/lib/node-doctor/data
+UPD=/var/lib/node-doctor/update
+latest() {
+  if command -v curl >/dev/null; then curl -fsSL --max-time 20 "$LATEST_URL"; else wget -qO- -T 20 "$LATEST_URL"; fi 2>/dev/null \
+    | head -c 32 | tr -d ' \r\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true
+}
+newer() { [ -n "$2" ] && [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$2" ]; }
+# Status for the dashboard: root-owned folder, written atomically, never through a link.
+note() {
+  install -d -m 0755 -o root -g root "$UPD"
+  python3 - "$UPD/status.json" "$@" <<'PY'
+import json, os, sys, tempfile, time
+path, state, msg = sys.argv[1], sys.argv[2], sys.argv[3]
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+with os.fdopen(fd, "w") as f:
+    json.dump({"state": state, "message": msg, "at": time.time()}, f)
+os.chmod(tmp, 0o644)
+os.replace(tmp, path)
+PY
+}
+auto_on() {
+  [ -f "$DATA/settings.json" ] && [ ! -L "$DATA/settings.json" ] && python3 - "$DATA/settings.json" <<'PY'
+import json, sys
+try:
+    sys.exit(0 if json.load(open(sys.argv[1])).get("AUTO_UPDATE") == "on" else 1)
+except Exception:
+    sys.exit(1)
+PY
+}
 case "${1:-help}" in
   update)
     need_root update
-    echo "Installed version: $(version)"
+    CUR=$(version)
+    if [ "${2:-}" = "--check" ]; then
+      L=$(latest); echo "Installed: $CUR   latest published: ${L:-unknown (no network?)}"
+      newer "$CUR" "$L" && echo "A newer version is available: sudo node-doctor update" || true
+      exit 0
+    fi
+    if [ "${2:-}" = "--scheduled" ]; then
+      # Run by node-doctor-update.service: from the dashboard's "Update now" (request file)
+      # or the daily timer when Automatic updates is on. Installs only a newer published version.
+      REQ=0
+      if [ -e "$DATA/update-request" ] || [ -L "$DATA/update-request" ]; then rm -f "$DATA/update-request"; REQ=1; fi
+      [ "$REQ" = 1 ] || auto_on || exit 0
+      L=$(latest)
+      if [ -z "$L" ]; then note failed "Could not reach GitHub to check for a new version."; exit 0; fi
+      if ! newer "$CUR" "$L"; then note uptodate "Version $CUR is the latest."; exit 0; fi
+      note running "Updating $CUR to $L..."
+      if sh /opt/node-doctor/get.sh >/var/log/node-doctor-update.log 2>&1; then
+        note done "Updated $CUR to $(version)."
+      else
+        note failed "Update to $L failed; $CUR still installed. Details: /var/log/node-doctor-update.log"
+      fi
+      exit 0
+    fi
+    echo "Installed version: $CUR"
     if [ -n "${2:-}" ]; then
       [ -f "$2" ] || { echo "error: no such file: $2" >&2; exit 1; }
       TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
@@ -48,6 +103,7 @@ case "${1:-help}" in
       echo "New agent token (the old one no longer works). Paste it into Settings on the other computer:"
     fi
     sed -n 's/^AGENT_TOKEN=//p' "$ENV"
+    echo "(Keep it private: paste it only into the app's Settings, never into chats or screenshots.)" >&2
     ;;
-  *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

@@ -51,7 +51,35 @@ def facts(now: float) -> dict:
                   {"path": "/var/lib/docker/volumes/mainnet", "total": 512e9, "free": 201e9, "used_pct": 60.7}],
         "clock": {"synced": True, "ntp": True},
         "firewall": {"tool": "ufw", "active": True, "node_ports_allowed": True},
+        "pinode": {"at": now - 140, "peers_in": 18, "peers_out": 7, "pending_in": 0, "pending_out": 4,
+                   "text": PINODE_SAMPLE.format(ledger=_ledger(now - 140))},
     }
+
+
+PINODE_SAMPLE = """Container Status
+==================
+Container: mainnet (Running)
+   CPU: 18.40% | RAM: 10.6GiB / 15.6GiB (67.9%)
+   Protocol: Synced!
+
+Protocol Status
+=================
+State: Synced!
+Block: {ledger}
+
+API Status (Horizon)
+======================
+Status: Running
+State: Synced
+Core Latest Block: {ledger}
+Protocol Version: 28
+URL: http://localhost:31401
+
+Peer Connections
+==================
+Authenticated: 18 incoming, 7 outgoing
+Pending: 0 incoming, 4 outgoing
+(demo data)"""
 
 
 def seed_history(store: Store, now: float) -> None:

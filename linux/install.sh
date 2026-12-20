@@ -16,7 +16,7 @@ set -eu
 
 SRC=$(cd "$(dirname "$0")/.." && pwd)
 ENV=/etc/node-doctor/node-doctor.env
-UNITS="node-doctor.service node-doctor-collect.service node-doctor-collect.timer"
+UNITS="node-doctor.service node-doctor-collect.service node-doctor-collect.timer node-doctor-update.service node-doctor-update.path node-doctor-update.timer"
 
 die() { echo "error: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run with sudo"
@@ -49,7 +49,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$UNINSTALL" = 1 ]; then
-  systemctl disable --now node-doctor.service node-doctor-collect.timer 2>/dev/null || true
+  systemctl disable --now node-doctor.service node-doctor-collect.timer node-doctor-update.path node-doctor-update.timer 2>/dev/null || true
   for u in $UNITS; do rm -f "/etc/systemd/system/$u"; done
   systemctl daemon-reload
   rm -rf /opt/node-doctor /var/lib/node-doctor
@@ -83,7 +83,7 @@ id node-doctor >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /
 install -d -m 0755 /opt/node-doctor
 rm -rf /opt/node-doctor/nodedoctor
 cp -R "$SRC/nodedoctor" /opt/node-doctor/
-cp "$SRC/linux/install.sh" "$SRC/get.sh" /opt/node-doctor/
+cp "$SRC/linux/install.sh" "$SRC/get.sh" "$SRC/VERSION" /opt/node-doctor/
 install -d -m 0755 /usr/local/bin
 install -m 0755 "$SRC/linux/node-doctor" /usr/local/bin/node-doctor
 find /opt/node-doctor -name __pycache__ -prune -exec rm -rf {} +
@@ -120,7 +120,7 @@ if [ "$AGENT" = 1 ]; then
   if ! grep -q '^AGENT_TOKEN=..*' "$ENV"; then
     TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
     sed -i "s|^#\{0,1\}AGENT_TOKEN=.*|AGENT_TOKEN=$TOKEN|; s|^#\{0,1\}AGENT_BIND=.*|AGENT_BIND=0.0.0.0|; s|^#AGENT_PORT=|AGENT_PORT=|" "$ENV"
-    echo "Agent token (paste it into the Node Doctor app's 'Agent token' setting; shown once):"
+    echo "Agent token (keep it private: don't paste it into chats, issues or screenshots):"
     echo "  $TOKEN"
   else
     echo "Agent already set up; token unchanged (see AGENT_TOKEN in $ENV)."
@@ -131,15 +131,21 @@ if [ "$AGENT" = 1 ]; then
   elif [ -n "$ALLOW_FROM" ] && command -v firewall-cmd >/dev/null && [ "$(firewall-cmd --state 2>/dev/null)" = running ]; then
     RULE="rule family=$(case $ALLOW_FROM in *:*) echo ipv6;; *) echo ipv4;; esac) source address=$ALLOW_FROM port port=$APORT protocol=tcp accept"
     firewall-cmd -q --permanent --add-rich-rule="$RULE" && firewall-cmd -q --reload && echo "firewalld: allowed $ALLOW_FROM to port $APORT"
+  elif command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
+    echo "ufw is active: allow your Pi Desktop computer with: sudo ufw allow from <PC IP> to any port $APORT proto tcp"
+  elif command -v firewall-cmd >/dev/null && [ "$(firewall-cmd --state 2>/dev/null)" = running ]; then
+    echo "firewalld is running: allow your Pi Desktop computer with:"
+    echo "  sudo firewall-cmd --permanent --add-rich-rule='rule family=ipv4 source address=<PC IP> port port=$APORT protocol=tcp accept' && sudo firewall-cmd --reload"
   else
-    echo "If this machine has a firewall, allow TCP $APORT from your Pi Desktop computer only."
+    echo "No active ufw or firewalld found: port $APORT is reachable from your LAN (nothing to open)."
   fi
   LANIP=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)
   [ -n "$LANIP" ] || LANIP=$(hostname -I 2>/dev/null | awk '{print $1}')
   echo ""
-  echo "In Pi Desktop > Linux Node Doctor > Config, set:"
+  echo "In the Linux Node Doctor app in Pi Desktop, click 'Connect to your Linux node' (or Settings) and enter:"
   echo "  Linux node agent: http://${LANIP:-<this machine IP>}:$APORT"
-  echo "  Agent token:      (the token above; later: sudo grep AGENT_TOKEN $ENV)"
+  echo "  Agent token:      the token (show it again: sudo node-doctor token)"
+  echo "  Node address:     leave empty"
   echo "Tip: reserve ${LANIP:-this IP} for this machine in your router (DHCP reservation) so it never changes."
 fi
 
@@ -169,6 +175,10 @@ systemctl enable --now node-doctor-collect.timer
 systemctl start node-doctor-collect.service || echo "warning: helper failed once; see journalctl -u node-doctor-collect"
 systemctl enable --now node-doctor.service
 systemctl restart node-doctor.service
+# Update now (dashboard) and the daily check. The timer installs nothing unless
+# Automatic updates is switched on in Settings.
+systemctl enable --now node-doctor-update.path node-doctor-update.timer >/dev/null 2>&1 \
+  || echo "warning: could not enable the update units; use sudo node-doctor update"
 
 PORT=$(sed -n 's/^PORT=//p' "$ENV"); BIND=$(sed -n 's/^BIND=//p' "$ENV")
 echo "Node Doctor is running: http://${BIND:-127.0.0.1}:${PORT:-18431}"

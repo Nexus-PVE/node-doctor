@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily check for a new Node Doctor version (installs only if Automatic updates is on)
+Documentation=https://github.com/Nexus-PVE/node-doctor
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=3h
+Persistent=true
+Unit=node-doctor-update.service
+
+[Install]
+WantedBy=timers.target

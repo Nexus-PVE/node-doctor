@@ -8,7 +8,7 @@ const HEAD = {
   unknown: "Can't tell yet",
 };
 const NO_HOST = {
-  container: "Not available in this install. Install the Node Doctor agent on the Linux node and set Agent address in the app's settings to see this.",
+  container: "Not available yet. Install the Node Doctor agent on your Linux node, then click Connect to your Linux node (or Settings › Linux node agent).",
   native: "Host facts are switched off (HOST_STATS).",
   remote: "The agent sent no host facts.",
 };
@@ -49,12 +49,13 @@ function beat() {
   l.classList.remove("beat"); void l.offsetWidth; l.classList.add("beat");
 }
 function tick() {
-  if (loading || $("live").dataset.state === "lost") return;
+  if (loading || ["lost", "busy"].includes($("live").dataset.state)) return;
   const left = Math.round(nextCheck - (Date.now() / 1000 + skew));
   setLive("ok", left > 0 ? `live · next check in ${left}s` : "live · checking...");
 }
 
 function renderStatus(s) {
+  lastStatus = s;
   const r = s.report;
   lastFacts = s.facts;
   mode = s.mode;
@@ -86,6 +87,8 @@ function renderStatus(s) {
   const okN = r.checks.filter((c) => c.status === "ok").length;
   bits.unshift(okN === r.checks.length ? `all ${okN} checks OK` : `${okN} of ${r.checks.length} checks OK`);
   $("uptime").textContent = bits.join(" · ");
+  // First-run help: the Pi Desktop copy that can't reach a node and has no agent yet.
+  $("connect").hidden = !(s.mode === "container" && r.unreachable);
 
   const ul = $("checks");
   ul.replaceChildren();
@@ -194,7 +197,11 @@ function renderContainer(s) {
 }
 
 function peerText(r, s) {
-  const i = r.info || {}, c = (s.facts && s.facts.container) || {};
+  const i = r.info || {}, c = (s.facts && s.facts.container) || {}, pn = (s.facts && s.facts.pinode) || {};
+  if (pn.peers_in !== undefined && (s.facts.collected_at || 0) - (pn.at || 0) < 900) {
+    const pend = (pn.pending_in || 0) + (pn.pending_out || 0);
+    return `${pn.peers_in} incoming · ${pn.peers_out} outgoing${pend ? ` · ${pend} connecting` : ""}`;
+  }
   if (c.peers_in !== undefined) return `${c.peers_in} incoming · ${c.peers_out} outgoing`;
   if (i.peers_in !== undefined) return `${i.peers_in} incoming · ${i.peers_out} outgoing`;
   if (i.peers_authenticated !== undefined) return `${i.peers_authenticated} connected`;
@@ -296,27 +303,59 @@ function renderChart(samples) {
   box.setAttribute("aria-label", `Sync lag over the last 24 hours. Now ${pts[pts.length - 1].lag}, peak ${Math.max(...pts.map((p) => p.lag))} ledgers behind.`);
 }
 
-let lastHistory = [], lastChecked = 0;
+let lastHistory = [], lastChecked = 0, misses = 0;
+// One slow or dropped poll (laptop sleep, app window hidden, container restart) is normal;
+// only call it "lost" after two in a row, and always say why.
+async function getJSON(url) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}));
+      throw new Error(`the app answered ${r.status}${body.error ? ": " + body.error : ""}`);
+    }
+    return await r.json();
+  } catch (e) {
+    if (e.name === "AbortError") throw new Error("the app took over 15 s to answer");
+    if (e instanceof TypeError) throw new Error("the app is not answering (stopped, restarting, or the computer slept)");
+    throw e;
+  } finally {
+    clearTimeout(t);
+  }
+}
 async function load() {
   loading = true;
+  let s, h;
   try {
-    const ok = (r) => { if (!r.ok) throw new Error(r.status); return r.json(); };
-    const [s, h] = await Promise.all([fetch("api/status").then(ok), fetch("api/history").then(ok)]);
+    [s, h] = await Promise.all([getJSON("api/status"), getJSON("api/history")]);
+  } catch (e) {
+    loading = false;
+    misses += 1;
+    const at = lastChecked ? new Date(lastChecked * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    const age = at ? ` The panels show the result from ${at}.` : "";
+    if (misses >= 2) setLive("lost", at ? `connection lost · showing ${at} · retrying` : "connection lost · retrying");
+    else setLive("busy", "slow answer · retrying");
+    $("live").title = `Can't read the dashboard data: ${e.message}.${age}`;
+    return;
+  }
+  misses = 0;
+  $("live").title = "";
+  try {
     renderStatus(s);
     lastHistory = h.samples;
     renderHistory(lastHistory);
-    if (s.report.checked_at !== lastChecked) {
-      if (lastChecked) document.querySelectorAll(".panel").forEach((p) => { p.classList.remove("flash"); void p.offsetWidth; p.classList.add("flash"); });
-      lastChecked = s.report.checked_at;
-    }
-    loading = false;
-    if ($("live").dataset.state === "lost") setLive("ok", "live");
-    beat();
-    tick();
   } catch (e) {
-    loading = false;
-    setLive("lost", "connection lost · retrying");
+    console.error(e);   // a display bug, not a lost connection
   }
+  if (s.report.checked_at !== lastChecked) {
+    if (lastChecked) document.querySelectorAll(".panel").forEach((p) => { p.classList.remove("flash"); void p.offsetWidth; p.classList.add("flash"); });
+    lastChecked = s.report.checked_at;
+  }
+  loading = false;
+  if (["lost", "busy"].includes($("live").dataset.state)) setLive("ok", "live");
+  beat();
+  tick();
 }
 
 async function recheck() {
@@ -368,7 +407,7 @@ const SECRET_HELP = {
     "Optional. An https link from ntfy.sh, a Discord webhook or a Slack webhook for down/recovered messages."],
 };
 
-async function openSettings() {
+async function openSettings(focusId) {
   const dlg = $("settings");
   $("settings-error").textContent = "";
   try {
@@ -380,14 +419,16 @@ async function openSettings() {
       if (el.type === "password") {
         el.value = "";
         const [isSet, notSet] = SECRET_HELP[el.name];
-        $(`h-${el.name}`).textContent = v[`${el.name}_set`] ? isSet : notSet;
+        const end = v[`${el.name}_end`] ? ` (ends in …${v[`${el.name}_end`]})` : "";
+        $(`h-${el.name}`).textContent = v[`${el.name}_set`] ? isSet.replace(".", `${end}.`) : notSet;
       } else if (v[el.name] !== undefined) {
         el.value = v[el.name];
       }
     }
     if ($("f-DISK_WARN").selectedIndex < 0) $("f-DISK_WARN").value = "85";
+    loadUpdate();
     dlg.showModal();
-    $("f-NODE_NAME").focus();
+    $(typeof focusId === "string" ? focusId : "f-NODE_NAME").focus();
   } catch (e) {
     setLive("lost", "could not load settings");
   }
@@ -418,14 +459,102 @@ async function saveSettings(ev) {
   } finally { btn.disabled = false; }
 }
 
+// Software update: the Linux install's root service does the work; the page only asks.
+let updPoll = null;
+function renderUpdate(u) {
+  const tag = $("upd-tag");
+  const nodeNewer = u.mode === "remote" && u.agent_newer;
+  tag.hidden = !(u.newer || nodeNewer);
+  if (!tag.hidden) tag.textContent = `update ${u.latest}`;
+  let line;
+  if (!u.latest) line = `Version ${u.version}. Could not check for a newer one (offline, or UPDATE_CHECK=off).`;
+  else if (u.newer) line = `Version ${u.version} installed. Version ${u.latest} is available.`;
+  else line = `Version ${u.version}: up to date.`;
+  if (u.mode === "remote" && u.agent_version) {
+    line += ` Linux node agent: ${u.agent_version}${u.agent_newer ? ` (update it on the node: sudo node-doctor update)` : ""}.`;
+  }
+  if (u.mode !== "native" && u.newer) line += " Update this Pi Desktop copy from Pi Desktop (uninstall, then install again).";
+  $("upd-line").textContent = line;
+  const st = u.status || {};
+  const busy = u.pending || st.state === "running";
+  $("upd-now").disabled = !u.can_update || busy;
+  $("upd-now").textContent = busy ? "Updating..." : "Update now";
+  $("upd-status").textContent = u.pending ? "Starting within a minute..." : (st.message ? `${st.message} (${new Date(st.at * 1000).toLocaleString()})` : "");
+  return busy;
+}
+async function loadUpdate() {
+  try {
+    const u = await getJSON("api/update");
+    const busy = renderUpdate(u);
+    clearTimeout(updPoll);
+    if (busy) updPoll = setTimeout(loadUpdate, 5000);
+    else if (lastUpdBusy) { lastUpdBusy = false; setTimeout(() => location.reload(), 1500); }
+    if (busy) lastUpdBusy = true;
+  } catch (e) {
+    if (lastUpdBusy) updPoll = setTimeout(loadUpdate, 5000);   // the app restarts while updating
+  }
+}
+let lastUpdBusy = false;
+$("upd-now").addEventListener("click", async () => {
+  $("upd-now").disabled = true;
+  try {
+    const r = await fetch("api/update", { method: "POST", headers: { "Content-Type": "application/json", "X-Node-Doctor": "settings" }, body: "{}" });
+    const d = await r.json();
+    if (!r.ok) { $("upd-status").textContent = d.error || "Could not start the update."; $("upd-now").disabled = false; return; }
+    lastUpdBusy = true;
+    renderUpdate(d);
+    updPoll = setTimeout(loadUpdate, 5000);
+  } catch (e) { $("upd-status").textContent = "Could not start the update."; $("upd-now").disabled = false; }
+});
+$("upd-tag").addEventListener("click", () => openSettings("upd-now"));
+
+// Terminal: hand off to the user's own terminal and keys; show Pi's own status report.
+let lastStatus = null;
+function shellQuote(t) { return /^[A-Za-z0-9_.@:-]+$/.test(t) ? t : `'${t.replace(/'/g, "")}'`; }
+function openTerminal() {
+  const s = lastStatus || {};
+  const ssh = s.ssh || {};
+  const target = ssh.target || "";
+  const cmd = target ? `ssh ${shellQuote(target)}` : "";
+  $("ssh-cmd").textContent = cmd || "ssh (set the SSH login in Settings)";
+  $("ssh-copy").disabled = !cmd;
+  const open = $("ssh-open");
+  if (target && /^[A-Za-z0-9_.@:-]+$/.test(target)) { open.href = `ssh://${target}`; open.removeAttribute("aria-disabled"); }
+  else { open.removeAttribute("href"); open.setAttribute("aria-disabled", "true"); }
+  $("ssh-note").textContent = (ssh.set ? "" : "Using the node address. Set your SSH login in Settings (e.g. you@192.168.1.20). ") +
+    "Open in Terminal works on macOS and most Linux desktops; on Windows, copy the command into PowerShell.";
+  const pn = (s.facts || {}).pinode;
+  if (pn && (pn.text || pn.error)) {
+    $("pn-text").textContent = pn.text || pn.error;
+    $("pn-age").textContent = pn.at ? `· ${dur(Math.max(0, (s.now || Date.now() / 1000) - pn.at))} ago, refreshed every 5 min` : "";
+  } else {
+    $("pn-age").textContent = "";
+    $("pn-text").textContent = s.mode === "container"
+      ? "Connect the Node Doctor agent on your Linux node (Settings) to see Pi's own pi-node status report here."
+      : "Pi's pi-node command was not found on the node, or PINODE_STATUS=off. Node Doctor shows its report here when it is installed.";
+  }
+  $("terminal").showModal();
+  $("terminal-close").focus();
+}
+$("ssh-copy").addEventListener("click", async () => {
+  const t = $("ssh-cmd").textContent;
+  try { await navigator.clipboard.writeText(t); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($("ssh-cmd")); getSelection().removeAllRanges(); getSelection().addRange(r); }
+  $("ssh-copy").textContent = "Copied";
+  setTimeout(() => { $("ssh-copy").textContent = "Copy"; }, 1500);
+});
+$("open-terminal").addEventListener("click", openTerminal);
+$("terminal-close").addEventListener("click", () => $("terminal").close());
 $("open-settings").addEventListener("click", openSettings);
+$("connect").addEventListener("click", () => openSettings("f-AGENT_URL"));
 $("settings-cancel").addEventListener("click", () => $("settings").close());
 $("settings-form").addEventListener("submit", saveSettings);
 $("recheck").addEventListener("click", recheck);
 $("diagnose").addEventListener("click", diagnose);
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-  if ($("settings").open) return;
+  if ($("settings").open || $("terminal").open) return;
+  if (e.key === "t") { e.preventDefault(); openTerminal(); }
   if (e.key === "s") { e.preventDefault(); openSettings(); }
   if (e.key === "r") recheck();
   if (e.key === "d") diagnose();
@@ -434,5 +563,7 @@ let rt;
 window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => renderChart(lastHistory), 150); });
 
 load();
+loadUpdate();
+setInterval(loadUpdate, 30 * 60 * 1000);
 setInterval(load, 10000);   // reads stored results only; the node is checked on the server's interval
 setInterval(tick, 1000);

@@ -58,6 +58,21 @@ def _label(v: str) -> str:
     return v
 
 
+USER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,31}$")
+
+
+def _ssh(v: str) -> str:
+    """user@host, host, or an alias from ~/.ssh/config. Never options or spaces."""
+    v = v.strip()
+    if not v:
+        return ""
+    user, _, host = v.rpartition("@")
+    if (user and not USER_RE.match(user)) or host.startswith("-"):
+        raise ValueError("SSH login: user@address or an ssh alias, e.g. kenneth@192.168.1.20")
+    _host(host)
+    return v
+
+
 def _container(v: str) -> str:
     v = v.strip()
     if v and not NAME_RE.match(v):
@@ -93,10 +108,12 @@ FIELDS = {
     "AGENT_URL": _http_url,
     "REMOTE_AGENT_TOKEN": lambda v: v.strip()[:200],
     "CONTAINER_NAME": _container,
+    "SSH_TARGET": _ssh,
     "CHECK_INTERVAL": _choice("30", "60", "300"),
     "EXPECT_INBOUND": _choice("on", "off"),
     "DISK_WARN": _int_range(50, 98, "Disk warning"),
     "ALERT_WEBHOOK_URL": _alert,
+    "AUTO_UPDATE": _choice("on", "off"),
 }
 
 
@@ -147,11 +164,16 @@ def public_view(values: Dict[str, str], cfg: dict) -> dict:
         "NODE_HOST": cfg.get("node_host", ""),
         "AGENT_URL": cfg.get("agent_url", ""),
         "CONTAINER_NAME": cfg.get("container_name", ""),
+        "SSH_TARGET": cfg.get("ssh_target", ""),
         "CHECK_INTERVAL": str(cfg.get("interval", 60)),
         "EXPECT_INBOUND": "on" if cfg.get("expect_inbound", True) else "off",
         "DISK_WARN": str(int(cfg.get("disk_warn", 85))),
+        "AUTO_UPDATE": "off",
     }
     cur.update({k: v for k, v in values.items() if k not in SECRET})
-    cur["REMOTE_AGENT_TOKEN_set"] = bool(cfg.get("remote_token"))
+    tok = cfg.get("remote_token", "")
+    cur["REMOTE_AGENT_TOKEN_set"] = bool(tok)
+    # Last 4 characters only, so you can tell which token is saved without exposing it.
+    cur["REMOTE_AGENT_TOKEN_end"] = tok[-4:] if len(tok) >= 24 else ""
     cur["ALERT_WEBHOOK_URL_set"] = bool(cfg.get("alert_url"))
     return cur

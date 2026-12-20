@@ -31,6 +31,12 @@ class Store:
             self._db.execute("DELETE FROM samples WHERE t < ?", (time.time() - KEEP_SECONDS,))
             self._db.commit()
 
+    def clear(self) -> None:
+        """Forget all samples, e.g. after the app is pointed at a different node."""
+        with self._lock:
+            self._db.execute("DELETE FROM samples")
+            self._db.commit()
+
     def latest(self) -> dict | None:
         with self._lock:
             row = self._db.execute("SELECT report FROM samples ORDER BY t DESC LIMIT 1").fetchone()

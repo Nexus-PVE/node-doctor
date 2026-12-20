@@ -9,6 +9,11 @@ and writes one JSON file the web app (running as its own user) can read:
 What it never does: start/stop/exec into containers, change firewall rules, read
 files inside the node's data folder, or keep log lines. Container logs are only
 counted (lines that look like errors in the last 10 minutes); the text is dropped.
+
+If Pi's own `pi-node` command is installed, its read-only `pi-node status` report is
+kept (at most every 5 minutes, colours removed, any line mentioning a seed, secret,
+private key or passphrase dropped) so the dashboard can show it. PINODE_STATUS=off
+in /etc/node-doctor/node-doctor.env turns this off.
 """
 
 from __future__ import annotations
@@ -61,6 +66,53 @@ def peer_connections(pid: int, proc: str = "/proc", peer_ports=PEER_PORTS) -> di
             elif rport in peer_ports:
                 out += 1
     return {"peers_in": inc, "peers_out": out} if found else {}
+
+
+PINODE_EVERY = 300
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
+SECRET_RE = re.compile(r"seed|secret|private|mnemonic|passphrase|password", re.IGNORECASE)
+AUTH_RE = re.compile(r"Authenticated:\s*(\d+)\s*incoming,\s*(\d+)\s*outgoing", re.IGNORECASE)
+PENDING_RE = re.compile(r"Pending:\s*(\d+)\s*incoming,\s*(\d+)\s*outgoing", re.IGNORECASE)
+
+
+def clean_status(raw: str) -> str:
+    """pi-node status text, safe to show and send to the Pi Desktop app."""
+    lines = []
+    for ln in ANSI_RE.sub("", raw).replace("\r", "").splitlines():
+        if SECRET_RE.search(ln):
+            lines.append("[line hidden by Node Doctor]")
+            continue
+        lines.append(ln.rstrip())
+    return "\n".join(lines[:150]).strip()[:8000]
+
+
+def pinode_facts(prev: dict | None, now: float, which=shutil.which, runner=None) -> dict | None:
+    """Pi's own `pi-node status` report, refreshed every 5 minutes; None when not installed."""
+    if os.environ.get("PINODE_STATUS", "on").strip().lower() == "off":
+        return None
+    if prev and isinstance(prev.get("at"), (int, float)) and now - prev["at"] < PINODE_EVERY:
+        return prev
+    exe = which("pi-node")
+    if not exe:
+        return None
+    env = dict(os.environ, NO_COLOR="1", TERM="dumb", CLICOLOR="0")
+    try:
+        if runner:
+            raw = runner([exe, "status"])
+        else:
+            p = subprocess.run([exe, "status"], capture_output=True, text=True, timeout=30,
+                               check=False, env=env, stdin=subprocess.DEVNULL)
+            raw = p.stdout + (("\n" + p.stderr) if p.returncode and p.stderr else "")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"at": now, "error": f"pi-node status did not finish ({type(e).__name__})."}
+    text = clean_status(raw)
+    out: dict = {"at": now, "text": text or "(pi-node status printed nothing)"}
+    m, pm = AUTH_RE.search(text), PENDING_RE.search(text)
+    if m:
+        out["peers_in"], out["peers_out"] = int(m.group(1)), int(m.group(2))
+    if pm:
+        out["pending_in"], out["pending_out"] = int(pm.group(1)), int(pm.group(2))
+    return out
 
 
 def run(argv: list[str], timeout: float = 10.0) -> str:
@@ -203,16 +255,22 @@ def firewall_facts(runner: Runner) -> dict:
     return {"tool": "ufw", "active": active, "node_ports_allowed": allowed if active else None}
 
 
-def collect(runner: Runner = run, container: str = "", now: float | None = None) -> dict:
+def collect(runner: Runner = run, container: str = "", now: float | None = None,
+            prev: dict | None = None, pinode=pinode_facts) -> dict:
+    t = now if now is not None else time.time()
     c = container_facts(runner, container)
-    return {
+    out = {
         "format": FORMAT_VERSION,
-        "collected_at": now if now is not None else time.time(),
+        "collected_at": t,
         "container": c,
         "disks": disk_facts(["/"] + c.get("data_mounts", [])),
         "clock": clock_facts(runner),
         "firewall": firewall_facts(runner),
     }
+    pn = pinode((prev or {}).get("pinode"), t) if pinode else None
+    if pn:
+        out["pinode"] = pn
+    return out
 
 
 def write_atomic(path: str, data: dict) -> None:
@@ -238,7 +296,12 @@ def main() -> None:
             a.container = name
     except (OSError, ValueError, AttributeError):
         pass
-    write_atomic(a.out, collect(container=a.container))
+    try:
+        with open(a.out) as f:
+            prev = json.load(f)
+    except (OSError, ValueError):
+        prev = None
+    write_atomic(a.out, collect(container=a.container, prev=prev if isinstance(prev, dict) else None))
 
 
 if __name__ == "__main__":

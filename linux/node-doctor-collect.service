@@ -7,7 +7,9 @@ After=docker.service
 Type=oneshot
 # Root is needed for the Docker socket and ufw. The helper only runs read-only
 # commands (docker ps/inspect/stats/logs, timedatectl show, ufw status) and writes
-# one JSON file. Log lines are counted, never kept.
+# one JSON file. Log lines are counted, never kept. If Pi's pi-node command is
+# installed, its read-only `pi-node status` report is kept too (PINODE_STATUS=off
+# turns that off); it talks to the node on localhost, hence AF_INET below.
 EnvironmentFile=-/etc/node-doctor/node-doctor.env
 WorkingDirectory=/opt/node-doctor
 # /snap/bin: Docker installed as a snap on Ubuntu
@@ -16,10 +18,10 @@ Environment=DOCKER_CONFIG=/tmp/docker-config
 ExecStart=/usr/bin/python3 -m nodedoctor.collect --out /var/lib/node-doctor/facts/facts.json
 NoNewPrivileges=yes
 ProtectSystem=strict
-ProtectHome=yes
+ProtectHome=read-only
 PrivateTmp=yes
 ReadWritePaths=/var/lib/node-doctor/facts
-RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
 RestrictNamespaces=yes
 LockPersonality=yes
 ProtectKernelModules=yes

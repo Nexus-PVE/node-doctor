@@ -6,12 +6,14 @@ Standard library only, so the image stays small and has no third-party code.
 from __future__ import annotations
 
 import hmac
+import http.client
 import json
 import mimetypes
 import os
 import socket
 import threading
 import time
+import traceback
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,7 +23,27 @@ from . import alerts, checks, doctor, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
+LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
+UPDATE_DIR = "/var/lib/node-doctor/update"
+UPDATE_UNIT = "/etc/systemd/system/node-doctor-update.path"
+
+
+def version_tuple(v: str) -> tuple:
+    try:
+        return tuple(int(x) for x in v.strip().split("."))
+    except (ValueError, AttributeError):
+        return ()
+
+
+def fetch_latest(timeout: float = 5) -> str:
+    import urllib.request
+    req = urllib.request.Request(LATEST_URL, headers={"User-Agent": f"NodeDoctor/{VERSION}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 (fixed https URL)
+        v = r.read(32).decode("ascii", "replace").strip()
+    if len(version_tuple(v)) != 3:
+        raise ValueError("bad version file")
+    return v
 
 
 def default_gateway(route_file: str = "/proc/net/route") -> str:
@@ -93,6 +115,7 @@ def load_config(env: dict | None = None, resolve: bool | None = None) -> dict:
         "remote_token": e.get("REMOTE_AGENT_TOKEN", "").strip(),
         # From the Settings dialog (or env).
         "node_name": e.get("NODE_NAME", "").strip(),
+        "ssh_target": e.get("SSH_TARGET", "").strip(),
         "node_host": node_typed,
         "container_name": e.get("CONTAINER_NAME", "").strip(),
         "expect_inbound": e.get("EXPECT_INBOUND", "on") != "off",
@@ -159,6 +182,10 @@ class App:
         self.cfg, self.store, self.fetch, self.probe = cfg, store, fetch, probe
         self.agent_fetch = agent_fetch or fetch_agent
         self._remote_cache: tuple[float, dict] | None = None
+        self._latest: tuple[float, str] | None = None
+        self.latest_fetch = fetch_latest
+        self.update_dir = UPDATE_DIR
+        self.update_unit = UPDATE_UNIT
         self._stop = threading.Event()
         self.alerter = alerts.Alerter(cfg.get("alert_url", ""))
 
@@ -172,7 +199,7 @@ class App:
                                     self.cfg.get("remote_token", ""), self.cfg.get("timeout", 4))
             if not isinstance(data, dict):
                 raise ValueError("bad reply")
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             host = urlparse(self.cfg["agent_url"]).hostname
             code = getattr(e, "code", None)
             if code == 401:
@@ -201,7 +228,7 @@ class App:
         return system.host_stats() if self.cfg.get("host_stats") else None
 
     LIVE_KEYS = ("horizon_url", "history_url", "peer_host", "interval", "alert_url", "agent_url",
-                 "remote_token", "node_name", "node_host", "container_name", "expect_inbound", "disk_warn")
+                 "remote_token", "node_name", "ssh_target", "node_host", "container_name", "expect_inbound", "disk_warn")
 
     def settings_view(self) -> dict:
         return settings.public_view(settings.load(self.cfg["data_dir"]), self.cfg)
@@ -209,14 +236,85 @@ class App:
     def save_settings(self, new: dict) -> dict:
         if self.cfg.get("demo"):
             raise PermissionError("Settings can't be saved in demo mode.")
-        values = settings.validate(new, settings.load(self.cfg["data_dir"]))
+        before = settings.load(self.cfg["data_dir"])
+        values = settings.validate(new, before)
         fresh = load_config({**os.environ, **values}, resolve=True)
         settings.save(self.cfg["data_dir"], values)
+        # Same base on both sides, so only the user's own change can move the target.
+        old = load_config({**os.environ, **before}, resolve=True)
+        moved = any(old.get(k) != fresh.get(k) for k in ("peer_host", "agent_url", "horizon_url"))
         for k in self.LIVE_KEYS:
             self.cfg[k] = fresh[k]
         self.alerter = alerts.Alerter(self.cfg.get("alert_url", ""))
         self._remote_cache = None
+        if moved:
+            # History from the old target (often "can't reach" before setup) would make the
+            # new node look unhealthy for 24 h.
+            self.store.clear()
         return self.settings_view()
+
+    def ssh_target(self) -> dict:
+        """What 'Open in Terminal' connects to: the Settings value, else the node address.
+        A loopback address only works on the node itself, so then the node's host name."""
+        t = self.cfg.get("ssh_target", "")
+        if t:
+            return {"target": t, "set": True}
+        host = self.cfg.get("peer_host", "")
+        if host in ("127.0.0.1", "localhost", "::1", ""):
+            host = (self.host() or {}).get("hostname", "") or host
+        return {"target": host, "set": False}
+
+    def latest_version(self) -> str:
+        """Newest published version, asked from GitHub at most every 6 hours ('' if unknown).
+        UPDATE_CHECK=off skips it."""
+        if os.environ.get("UPDATE_CHECK", "on").strip().lower() == "off" or self.cfg.get("demo"):
+            return ""
+        now = time.time()
+        if self._latest and now - self._latest[0] < (6 * 3600 if self._latest[1] else 900):
+            return self._latest[1]
+        try:
+            v = self.latest_fetch()
+        except (OSError, ValueError, http.client.HTTPException):
+            v = ""
+        self._latest = (now, v)
+        return v
+
+    def can_update(self) -> bool:
+        """Only the native Linux install has the root update service behind the button."""
+        return (not self.cfg.get("agent_url") and not self.cfg.get("demo")
+                and os.path.exists(self.update_unit))
+
+    def update_info(self) -> dict:
+        latest = self.latest_version()
+        status = None
+        try:
+            with open(os.path.join(self.update_dir, "status.json")) as f:
+                status = json.load(f)
+        except (OSError, ValueError):
+            pass
+        pending = os.path.exists(os.path.join(self.cfg["data_dir"], "update-request"))
+        remote = None
+        if self.cfg.get("agent_url"):
+            remote = (self._remote() or {}).get("version")
+        return {"version": VERSION, "latest": latest,
+                "newer": bool(latest) and version_tuple(latest) > version_tuple(VERSION),
+                "agent_version": remote,
+                "agent_newer": bool(latest and remote) and version_tuple(latest) > version_tuple(str(remote)),
+                "can_update": self.can_update(), "pending": pending,
+                "status": status if isinstance(status, dict) else None,
+                "mode": self.mode()}
+
+    def request_update(self) -> dict:
+        if not self.can_update():
+            raise PermissionError("Updates from the dashboard work on the Linux install only.")
+        p = os.path.join(self.cfg["data_dir"], "update-request")
+        with open(p, "w"):
+            pass
+        return self.update_info()
+
+    def mode(self) -> str:
+        return ("remote" if self.cfg.get("agent_url") else
+                "native" if self.cfg.get("host_stats") or self.cfg.get("facts_file") else "container")
 
     def agent_payload(self) -> dict:
         return {"version": VERSION, "host": system.host_stats(),
@@ -249,8 +347,8 @@ class App:
                 "interval": self.cfg["interval"],
                 "ai": "ai" if self.cfg["ai_base_url"] else "rules",
                 "node_name": self.cfg.get("node_name", ""),
-                "mode": ("remote" if self.cfg.get("agent_url") else
-                         "native" if self.cfg.get("host_stats") or self.cfg.get("facts_file") else "container"),
+                "ssh": self.ssh_target(),
+                "mode": self.mode(),
                 "demo": bool(self.cfg.get("demo")),
                 "host": self.host(),
                 "facts": public_facts(self.facts())}
@@ -283,12 +381,31 @@ def make_handler(app: App):
         def _json(self, obj, code=200):
             self._send(code, json.dumps(obj).encode(), "application/json")
 
+        def _safe(self, fn):
+            """Answer 500 with a short reason instead of dropping the connection, and log it."""
+            try:
+                return fn()
+            except Exception as e:  # noqa: BLE001 - one bad request must not look like a dead server
+                traceback.print_exc()
+                try:
+                    self._json({"error": f"{type(e).__name__}: {e}"[:300]}, 500)
+                except OSError:
+                    pass
+
         def do_GET(self):  # noqa: N802
+            return self._safe(self._get)
+
+        def do_POST(self):  # noqa: N802
+            return self._safe(self._post)
+
+        def _get(self):
             path = self.path.split("?", 1)[0]
             if path == "/api/status":
                 return self._json(app.status())
             if path == "/api/settings":
                 return self._json(app.settings_view())
+            if path == "/api/update":
+                return self._json(app.update_info())
             if path == "/api/history":
                 return self._json({"samples": app.store.history()})
             if path == "/healthz":
@@ -324,7 +441,7 @@ def make_handler(app: App):
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
 
-        def do_POST(self):  # noqa: N802
+        def _post(self):
             path = self.path.split("?", 1)[0]
             if path == "/api/check":
                 return self._json(app.check_once())
@@ -332,6 +449,13 @@ def make_handler(app: App):
                 return self._json(app.diagnose())
             if path == "/api/settings":
                 return self._save_settings()
+            if path == "/api/update":
+                if not self._same_origin():
+                    return self._json({"error": "Forbidden"}, 403)
+                try:
+                    return self._json(app.request_update())
+                except PermissionError as e:
+                    return self._json({"error": str(e)}, 403)
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
     return Handler
