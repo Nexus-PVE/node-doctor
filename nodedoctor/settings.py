@@ -34,14 +34,37 @@ def _host(v: str) -> str:
     return v
 
 
-def _http_url(v: str) -> str:
-    v = v.strip().rstrip("/")
+AGENT_PORT = 18432
+
+
+def agent_url(v: str) -> str:
+    """The agent's address in full. Accepts 192.168.1.20, 192.168.1.20:18432, a host name or a
+    full http(s) URL; the scheme defaults to http and the port to 18432 (the agent's own port)."""
+    v = (v or "").strip().rstrip("/")
     if not v:
         return ""
+    if "://" not in v:
+        try:
+            if ipaddress.ip_address(v).version == 6:
+                v = f"[{v}]"
+        except ValueError:
+            pass
+        v = "http://" + v
     u = urlparse(v)
-    if u.scheme not in ("http", "https") or not u.hostname or u.path not in ("", "/") or u.query or u.username:
-        raise ValueError("Agent address must look like http://192.168.1.20:18432")
-    return v
+    try:
+        port = u.port
+    except ValueError:
+        port = -1
+    if (u.scheme not in ("http", "https") or not u.hostname or port == -1
+            or u.path not in ("", "/") or u.query or u.username):
+        raise ValueError("Agent address: the node's IP, e.g. 192.168.1.20 (port 18432 is added for you)")
+    _host(u.hostname)
+    host = f"[{u.hostname}]" if ":" in u.hostname else u.hostname
+    return f"{u.scheme}://{host}:{port or AGENT_PORT}"
+
+
+def _http_url(v: str) -> str:
+    return agent_url(v)
 
 
 def _alert(v: str) -> str:

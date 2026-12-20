@@ -143,9 +143,13 @@ if [ "$AGENT" = 1 ]; then
   [ -n "$LANIP" ] || LANIP=$(hostname -I 2>/dev/null | awk '{print $1}')
   echo ""
   echo "In the Linux Node Doctor app in Pi Desktop, click 'Connect to your Linux node' (or Settings) and enter:"
-  echo "  Linux node agent: http://${LANIP:-<this machine IP>}:$APORT"
+  echo "  Node address:     ${LANIP:-<this machine IP>}"
   echo "  Agent token:      the token (show it again: sudo node-doctor token)"
-  echo "  Node address:     leave empty"
+  if [ "$APORT" = 18432 ]; then
+    echo "  Linux node agent: leave empty (the Node address on port 18432 is used)"
+  else
+    echo "  Linux node agent: ${LANIP:-<this machine IP>}:$APORT"
+  fi
   echo "Tip: reserve ${LANIP:-this IP} for this machine in your router (DHCP reservation) so it never changes."
 fi
 
