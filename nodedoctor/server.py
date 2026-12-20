@@ -23,7 +23,7 @@ from . import alerts, checks, doctor, selfupdate, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.3.4"
+VERSION = "0.4.0"
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
 UPDATE_DIR = "/var/lib/node-doctor/update"
 UPDATE_UNIT = "/etc/systemd/system/node-doctor-update.path"
@@ -468,6 +468,29 @@ class App:
                 "host": self.host(),
                 "facts": public_facts(self.facts())}
 
+    def network(self) -> dict:
+        """Recent ledgers from the node's own Horizon, for the Network view. Cached 4 s."""
+        now = time.time()
+        cached = getattr(self, "_net", None)
+        if cached and now - cached[0] < 4:
+            return cached[1]
+        base = self.cfg.get("horizon_url", "").rstrip("/")
+        if not base:
+            return {"error": "No node address is set. Open Settings."}
+        timeout = float(self.cfg.get("timeout", 4.0))
+        try:
+            led = self.fetch(base + "/ledgers?order=desc&limit=60", timeout)
+        except (OSError, ValueError) as e:
+            return {"error": f"The node API (Horizon, port 31401) did not answer ({type(e).__name__})."}
+        try:
+            fee = self.fetch(base + "/fee_stats", timeout)
+        except (OSError, ValueError):
+            fee = None
+        out = checks.network_view(led, fee, (self.facts() or {}).get("core"))
+        out["now"] = now
+        self._net = (now, out)
+        return out
+
     def diagnose(self) -> dict:
         report = self.store.latest() or self.check_once()
         up = self.store.uptime()
@@ -521,6 +544,8 @@ def make_handler(app: App):
                 return self._json(app.settings_view())
             if path == "/api/update":
                 return self._json(app.update_info(force="check=1" in self.path.partition("?")[2]))
+            if path == "/api/network":
+                return self._json(app.network())
             if path == "/api/history":
                 return self._json({"samples": app.store.history()})
             if path == "/healthz":

@@ -22,6 +22,10 @@
     <i class="dot" aria-hidden="true"></i><span id="live-text">connecting...</span>
   </span>
   <span id="checked" class="dim"></span>
+  <button id="open-network" type="button" title="Network: live ledger activity and consensus (n)" aria-haspopup="dialog">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-7" /><path d="M22 20H2" /></svg>
+    Network
+  </button>
   <button id="open-terminal" type="button" title="Terminal: ssh to the node and pi-node status (t)" aria-haspopup="dialog">
     <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-5-6-5" /><path d="M12 19h8" /></svg>
     Terminal
@@ -100,7 +104,7 @@
 </main>
 
 <footer class="keys">
-  <span class="dim small"><kbd>r</kbd> check now &nbsp;<kbd>t</kbd> terminal &nbsp;<kbd>s</kbd> settings</span>
+  <span class="dim small"><kbd>r</kbd> check now &nbsp;<kbd>n</kbd> network &nbsp;<kbd>t</kbd> terminal &nbsp;<kbd>s</kbd> settings</span>
   <button id="diagnose" type="button"><kbd>d</kbd> Ask doctor</button>
   <span class="grow"></span>
   <span class="dim small">Read-only. Never asks for your seed phrase, passphrase or wallet keys.</span>
@@ -208,6 +212,19 @@
   <pre id="pn-text" class="report" tabindex="0" aria-label="Latest pi-node status report"></pre>
   <div class="actions">
     <button type="button" id="terminal-close" class="primary">Close</button>
+  </div>
+</dialog>
+<dialog id="network" aria-labelledby="network-title">
+  <h2 id="network-title">Network <span id="net-live" class="dim small"></span></h2>
+  <p class="dim small">What your own node sees on the network right now. Counts and times only; no accounts or transaction contents are read.</p>
+  <p id="net-error" class="error" role="alert" hidden></p>
+  <h3 class="sub">activity <span class="dim small">operations per ledger, last <span id="net-span">5 min</span></span></h3>
+  <div id="net-chart" class="netchart" role="img" aria-label="Operations per ledger"></div>
+  <dl id="net-activity" class="kv corekv netkv"></dl>
+  <h3 class="sub">consensus <span id="net-core-age" class="dim small"></span></h3>
+  <dl id="net-consensus" class="kv corekv netkv"></dl>
+  <div class="actions">
+    <button type="button" id="network-close" class="primary">Close</button>
   </div>
 </dialog>
 <script src="app.js"></script>

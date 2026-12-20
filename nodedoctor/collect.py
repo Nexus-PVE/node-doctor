@@ -116,7 +116,9 @@ def pinode_facts(prev: dict | None, now: float, which=shutil.which, runner=None)
 
 
 CORE_ADMIN = "http://127.0.0.1:11626"      # stellar-core's admin port, inside the container only
-CORE_EVERY = 300
+CORE_EVERY = 60
+CORE_PATHS = ("info", "peers", "upgrades?mode=get", "metrics")
+PROC_RE = re.compile(r"^([A-Za-z0-9_.-]{1,40})\s+([A-Z]{3,12})\b")
 VER_RE = re.compile(r"v?\d+\.\d+\.\d+")
 
 
@@ -132,8 +134,24 @@ def summarise_core(info: dict, peers: dict) -> dict:
         out["state"] = i["state"][:40]
     q = (i.get("quorum") or {}).get("qset") if isinstance(i.get("quorum"), dict) else None
     if isinstance(q, dict):
-        out["quorum"] = {k: q[k] for k in ("agree", "missing", "disagree", "delayed", "fail_at")
+        out["quorum"] = {k: q[k] for k in ("agree", "missing", "disagree", "delayed", "fail_at", "lag_ms")
                          if isinstance(q.get(k), int) and not isinstance(q.get(k), bool)}
+        if isinstance(q.get("phase"), str):
+            out["quorum"]["phase"] = q["phase"][:20]
+    tr = (i.get("quorum") or {}).get("transitive") if isinstance(i.get("quorum"), dict) else None
+    if isinstance(tr, dict):
+        out["network"] = {}
+        if isinstance(tr.get("node_count"), int) and not isinstance(tr.get("node_count"), bool):
+            out["network"]["nodes"] = tr["node_count"]
+        if isinstance(tr.get("intersection"), bool):
+            out["network"]["intersection"] = tr["intersection"]
+    if isinstance(i.get("protocol_version"), int) and not isinstance(i.get("protocol_version"), bool):
+        out["protocol"] = i["protocol_version"]
+    led = i.get("ledger") if isinstance(i.get("ledger"), dict) else {}
+    if isinstance(led.get("version"), int) and not isinstance(led.get("version"), bool):
+        out["ledger_protocol"] = led["version"]
+    if isinstance(led.get("maxSorobanTxSetSize"), int) and not isinstance(led.get("maxSorobanTxSetSize"), bool):
+        out["contract_tx_max"] = led["maxSorobanTxSetSize"]
     ap = peers.get("authenticated_peers") if isinstance(peers.get("authenticated_peers"), dict) else {}
     pp = peers.get("pending_peers") if isinstance(peers.get("pending_peers"), dict) else {}
     inb, outb = _peer_list(ap.get("inbound")), _peer_list(ap.get("outbound"))
@@ -161,21 +179,75 @@ def summarise_core(info: dict, peers: dict) -> dict:
     return out
 
 
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def summarise_extra(upgrades, metrics) -> dict:
+    """Numbers from /upgrades?mode=get and /metrics. Nothing else is kept."""
+    out: dict = {}
+    if isinstance(upgrades, dict):
+        vals = [v for v in upgrades.values() if isinstance(v, dict)]
+        if vals:
+            out["upgrade_pending"] = any(v.get("nullopt") is not True for v in vals)
+    m = metrics.get("metrics") if isinstance(metrics, dict) else None
+    if isinstance(m, dict):
+        def get(name, field):
+            return _num(m[name].get(field)) if isinstance(m.get(name), dict) else None
+        for key, name, field in (("apply_ms", "ledger.ledger.close", "median"),
+                                 ("apply_p99_ms", "ledger.ledger.close", "99%"),
+                                 ("publish_ok", "history.publish.success", "count"),
+                                 ("publish_fail", "history.publish.failure", "count"),
+                                 ("bytes_in_s", "overlay.byte.read", "1_min_rate"),
+                                 ("bytes_out_s", "overlay.byte.write", "1_min_rate")):
+            v = get(name, field)
+            if v is not None:
+                out[key] = round(v, 1) if key.endswith("_ms") else int(v)
+    return out
+
+
+def proc_facts(runner: "Runner", cname: str) -> dict | None:
+    """State of the programs inside the node's container (database, core, Horizon), from
+    `supervisorctl status`. Names and states only."""
+    if not cname:
+        return None
+    try:
+        text = runner(["docker", "exec", cname, "supervisorctl", "status"])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = {}
+    for line in text.splitlines()[:12]:
+        m = PROC_RE.match(line.strip())
+        if m:
+            out[m.group(1)] = m.group(2)
+    return out or None
+
+
 def core_facts(runner: "Runner", cname: str, prev: dict | None, now: float) -> dict | None:
-    """Peer details from stellar-core's admin port, read from inside the node's own container
-    so the port never has to be opened. Only GET /info and /peers. CORE_PEERS=off disables."""
+    """Consensus and peer details from stellar-core's admin port, read from inside the node's
+    own container so the port never has to be opened. Only GET /info, /peers,
+    /upgrades?mode=get and /metrics. CORE_PEERS=off disables."""
     if not cname or os.environ.get("CORE_PEERS", "on").strip().lower() == "off":
         return None
     if prev and isinstance(prev.get("at"), (int, float)) and now - prev["at"] < CORE_EVERY:
         return prev
     try:
         got = [json.loads(runner(["docker", "exec", cname, "curl", "-s", "-m", "3", f"{CORE_ADMIN}/{path}"]))
-               for path in ("info", "peers")]
+               for path in CORE_PATHS[:2]]
         if not all(isinstance(g, dict) for g in got):
             raise ValueError("bad reply")
-        return {"at": now, **summarise_core(*got)}
+        out = {"at": now, **summarise_core(*got)}
     except (OSError, ValueError, subprocess.SubprocessError):
         return {"at": now, "error": "The node did not answer on its local admin port."}
+    extra = []
+    for path in CORE_PATHS[2:]:     # optional: older cores may not answer these
+        try:
+            extra.append(json.loads(runner(["docker", "exec", cname, "curl", "-s", "-m", "3",
+                                            f"{CORE_ADMIN}/{path}"])))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            extra.append(None)
+    out.update(summarise_extra(*extra))
+    return out
 
 
 def run(argv: list[str], timeout: float = 10.0) -> str:
@@ -334,6 +406,9 @@ def collect(runner: Runner = run, container: str = "", now: float | None = None,
         core = core_facts(runner, c.get("name", ""), (prev or {}).get("core"), t)
         if core:
             out["core"] = core
+        procs = proc_facts(runner, c.get("name", ""))
+        if procs:
+            out["procs"] = procs
     pn = pinode((prev or {}).get("pinode"), t) if pinode else None
     if pn:
         out["pinode"] = pn

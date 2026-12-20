@@ -26,11 +26,24 @@ def fetch(url: str, timeout: float):
     now = time.time()
     tip = _ledger(now)
     closed = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 3))
+    if ":31401" in url and "/ledgers" in url:
+        recs = []
+        for k in range(60):
+            seq = tip - 1 - k
+            busy = (seq * 7919) % 11
+            tx = 0 if busy == 0 else 1 + busy % 5
+            recs.append({"sequence": seq, "closed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 3 - 5 * k)),
+                         "successful_transaction_count": tx, "failed_transaction_count": 0,
+                         "operation_count": tx * (1 + (seq * 31) % 13), "base_fee_in_stroops": 100000,
+                         "base_reserve_in_stroops": 4900000, "protocol_version": 28, "max_tx_set_size": 1000})
+        return {"_embedded": {"records": recs}}
+    if ":31401" in url and "/fee_stats" in url:
+        return {"ledger_capacity_usage": "0.04"}
     if ":31401" in url:
         return {"core_latest_ledger": tip - 1, "history_latest_ledger": tip - 1,
                 "ingest_latest_ledger": tip - 1, "history_latest_ledger_closed_at": closed,
                 "core_version": "v28.0.1", "horizon_version": "2.32.0",
-                "current_protocol_version": 28}
+                "current_protocol_version": 28, "core_supported_protocol_version": 28}
     if ":31403" in url:
         return {"currentLedger": (tip // 64) * 64 - 1}
     return {"history_latest_ledger": tip, "core_latest_ledger": tip, "current_protocol_version": 28}
@@ -53,7 +66,12 @@ def facts(now: float) -> dict:
         "firewall": {"tool": "ufw", "active": True, "node_ports_allowed": True},
         "core": {"at": now - 95, "state": "Synced!", "peers_in": 18, "peers_out": 7, "pending": 4,
                  "versions": [["v28.0.1", 23], ["v28.0.0", 2]], "longest_s": 367200, "latency_ms": 184,
-                 "quorum": {"agree": 3, "missing": 0, "disagree": 0, "delayed": 0, "fail_at": 2}},
+                 "quorum": {"agree": 3, "missing": 0, "disagree": 0, "delayed": 0, "fail_at": 2,
+                            "lag_ms": 63, "phase": "EXTERNALIZE"},
+                 "network": {"nodes": 8, "intersection": True}, "protocol": 28, "contract_tx_max": 1,
+                 "apply_ms": 10.8, "apply_p99_ms": 21.5, "publish_ok": 3448, "publish_fail": 0,
+                 "bytes_in_s": 105234, "bytes_out_s": 102298, "upgrade_pending": False},
+        "procs": {"horizon": "RUNNING", "postgresql": "RUNNING", "stellar-core": "RUNNING"},
         "pinode": {"at": now - 140, "peers_in": 18, "peers_out": 7, "pending_in": 0, "pending_out": 4,
                    "text": PINODE_SAMPLE.format(ledger=_ledger(now - 140))},
     }

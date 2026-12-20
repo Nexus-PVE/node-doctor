@@ -96,6 +96,33 @@ def peer_counts(facts: dict) -> dict | None:
     return None
 
 
+PROC_NAMES = {"postgresql": "database", "stellar-core": "core", "horizon": "node API"}
+
+
+def consensus_check(core: dict) -> Check | None:
+    """Do the validators this node listens to agree? From stellar-core's own quorum report."""
+    q = core.get("quorum")
+    if not isinstance(q, dict) or "agree" not in q:
+        return None
+    agree, missing = q.get("agree", 0), q.get("missing", 0)
+    delayed, disagree = q.get("delayed", 0), q.get("disagree", 0)
+    total = agree + missing + delayed + disagree
+    fail_at = q.get("fail_at")
+    lag = f", {q['lag_ms']} ms behind" if "lag_ms" in q else ""
+    if total == 0:
+        return Check("consensus", "Consensus", WARN, "The node hears no validators yet.", 0)
+    bad = missing + disagree
+    if (isinstance(fail_at, int) and bad >= fail_at) or agree == 0:
+        return Check("consensus", "Consensus", FAIL,
+                     f"Only {agree} of {total} validators agree. The network cannot close ledgers as "
+                     "this node sees it; if the public network is moving, check this node's connection.", agree)
+    if bad or delayed:
+        parts = [f"{n} {w}" for n, w in ((missing, "missing"), (delayed, "delayed"), (disagree, "disagreeing")) if n]
+        return Check("consensus", "Consensus", WARN,
+                     f"{agree} of {total} validators agree ({', '.join(parts)}). Ledgers still close.", agree)
+    return Check("consensus", "Consensus", OK, f"{agree} of {total} validators agree{lag}.", agree)
+
+
 def system_checks(facts: dict | None, disk_warn: float = DISK_WARN, expect_inbound: bool = True) -> list[Check]:
     """Container, disk and clock checks from the helper's facts. Empty in container mode."""
     if facts is None:
@@ -123,7 +150,21 @@ def system_checks(facts: dict | None, disk_warn: float = DISK_WARN, expect_inbou
         e = c.get("errors_10m")
         if e:
             detail += f", {e} error {'line' if e == 1 else 'lines'} in 10 min"
-        out.append(Check("container", "Node container", st, detail + ".", "running"))
+        down = sorted(PROC_NAMES.get(n, n) for n, state in (facts.get("procs") or {}).items()
+                      if state != "RUNNING")
+        if down:
+            out.append(Check("container", "Node container", FAIL,
+                             f"{c.get('name', '')} is running, but inside it the {' and '.join(down)} "
+                             f"{'is' if len(down) == 1 else 'are'} not running. See the container log "
+                             "(docker logs) for the reason.", "degraded"))
+        else:
+            if facts.get("procs"):
+                detail += f"; {len(facts['procs'])} services up"
+            out.append(Check("container", "Node container", st, detail + ".", "running"))
+
+    cons = consensus_check(facts.get("core") or {})
+    if c.get("state") == "running" and cons:
+        out.append(cons)
 
     counts = peer_counts(facts)
     if c.get("state") == "running" and counts:
