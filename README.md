@@ -228,8 +228,8 @@ run `sudo node-doctor report` and send it with the install problem form ([Feedba
 | Peer connections | `pi-node status` (authenticated peers), else open TCP connections | Open connections include peers still connecting, so they run higher |
 
 **The page, top to bottom:** health score and 24 h strip, the check list and the system panel
-(load, memory, swap, disks, OS and kernel, clock, uptime); the 24 h sync-lag chart and recent
-events; then ledger, container, ports and the doctor. The green dot next to "live" breathes while
+(OS and kernel on top, then load, memory, swap, disks, clock, uptime); the 24 h sync-lag chart and recent
+events; then ledger (with a green "in sync" or red "NOT in sync" status line), container, ports and the doctor. The green dot next to "live" breathes while
 the page is receiving fresh results.
 
 **Check every 1 second** (Settings › Check every) watches your node continuously. To stay polite,

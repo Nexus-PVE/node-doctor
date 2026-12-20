@@ -196,7 +196,8 @@ kbd {
 
 /* meters */
 .meters { display: grid; gap: 5px; align-content: start; overflow: auto; }
-.sysos { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.sysos { color: var(--text); font-size: 1.15rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0 0 4px; }
+.kv dd.strong { font-weight: 700; }
 .meter { display: grid; grid-template-columns: 6ch minmax(0, 1fr) 15ch; gap: 8px; align-items: center; }
 .meter .bar {
   height: 10px; background: var(--track); border-radius: 1px; overflow: hidden; position: relative;
@@ -251,6 +252,7 @@ kbd {
 .live[data-state="lost"] { color: var(--fail); }
 .live[data-state="lost"] .dot { background: var(--fail); animation: pulse 1.4s ease-in-out infinite; }
 .live.beat .dot { animation: beat 600ms ease-out; }
+.live[data-state="ok"].beat .dot { animation: alive 2.4s ease-in-out infinite, beat 600ms ease-out; }
 @keyframes pulse { 50% { opacity: 0.25; } }
 /* live: the dot breathes from nothing to a little larger and back to its size */
 @keyframes alive { 0% { transform: scale(0.1); opacity: 0.35; } 55% { transform: scale(1.3); opacity: 1; } 75%, 100% { transform: scale(1); opacity: 1; } }
