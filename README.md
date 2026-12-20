@@ -69,7 +69,7 @@ Manage it afterwards with one command:
 node-doctor status                     # running? version? where to open it
 sudo node-doctor update                # download the latest release and reinstall (settings and agent token kept)
 sudo node-doctor update FILE.tar.gz    # same, from a release file you downloaded
-sudo node-doctor token                 # show the agent token
+sudo node-doctor token [--new]         # show the agent token, or make a new one (old one stops working)
 sudo node-doctor uninstall --purge     # remove everything, settings included (leave out --purge to keep /etc/node-doctor)
 ```
 
