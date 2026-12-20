@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/brand/logo-512.png" alt="Linux Node Doctor logo" width="160"></p>
+
 # Linux Node Doctor
 
 A one-page, terminal-style health dashboard for a Pi Network node running on Linux.
@@ -140,9 +142,18 @@ its text into the
 
 Press **7-day history** under the health strip (key `h`) for uptime over the last 24 hours and
 7 days, a bar per day, and the list of incidents: when each started, how long it lasted and which
-checks failed. Time when Node Doctor itself was not running is shown as not monitored, never as
-healthy. **Copy report** gives the same as plain text to share. The history stays on this machine
-and is kept for 7 days.
+checks failed, and whether the cause was your node or the whole Pi network. Time when Node Doctor
+itself was not running is shown as not monitored, never as healthy. **Copy report** gives the same as
+plain text to share. The history is kept for 7 days. The Pi Desktop copy shows the Linux node's own
+history (from the agent, 0.6.0 or newer), so it is complete even when your computer was asleep.
+
+**Network stalls.** When the public network has not closed a ledger for over a minute and its ledger
+number has not moved since the last check, Sync shows a warning saying the whole network has stopped,
+not your node. Such stalls are listed in History but not counted as downtime.
+
+**Disk forecast.** Node Doctor notes free space every 10 minutes. After 12 hours of data the Disk
+check says how fast the node's folders grow and warns when one would be full within 30 days
+(failing within 7).
 
 ### Metrics for Prometheus, Grafana and Uptime Kuma
 
@@ -181,6 +192,10 @@ The Terminal window shows **peer details**: how many peers are connected in each
 node versions they run, connection age and typical delay. The helper reads
 them inside the node's own container, so the node's admin port (11626) stays closed. No peer
 addresses are shown or stored.
+
+## Logo
+
+The logo is variant 6 (coral on navy) of the "Nexus by Winteric" family, with the letters LND (Linux Node Doctor). Files: `nodedoctor/static/logo.svg` (full), `nodedoctor/static/icon.svg` (small sizes and favicon), PNGs in `docs/brand/`. It uses no Pi logo or Pi colours.
 
 ## Supported Linux
 

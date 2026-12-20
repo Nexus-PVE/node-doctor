@@ -772,8 +772,8 @@ class NetworkViewTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             st = Store(str(Path(d) / "s.db"))
             def put(t, level, checks=()):
-                st._db.execute("INSERT INTO samples VALUES (?,?,?,?,?,?,?)",
-                               (t, 0, level, 0, 0, 0, json.dumps({"checks": list(checks)})))
+                st._db.execute("INSERT INTO samples VALUES (?,?,?,?,?,?,?,?)",
+                               (t, 0, level, 0, 0, 0, json.dumps({"checks": list(checks)}), 0))
             bad = [{"id": "sync", "label": "Sync", "status": "fail"}, {"id": "disk", "label": "Disk", "status": "ok"}]
             for i in range(600, 0, -1):            # last 10 hours, one sample a minute
                 t = now - i * 60
@@ -841,6 +841,98 @@ class NetworkViewTest(unittest.TestCase):
                 self.assertRegex(line, r'^node_doctor_[a-z0-9_]+(\{[a-z_]+="[a-z0-9_/.-]*"(,[a-z_]+="[a-z0-9_/.-]*")*\})? -?[0-9.]+$')
         empty = metrics.render({"version": "0.5.1"})
         self.assertEqual(empty.count("\n"), 3)
+
+    def test_network_stall_labels_incidents_and_is_not_downtime(self):
+        now = 1_800_000_000.0
+        with tempfile.TemporaryDirectory() as d:
+            st = Store(str(Path(d) / "s.db"))
+            def put(t, level, stall=0):
+                st._db.execute("INSERT INTO samples VALUES (?,?,?,?,?,?,?,?)", (t, 0, level, 0, 0, 0, "{}", stall))
+            for i in range(120, 0, -1):
+                t = now - i * 60
+                if 90 < i <= 100:      # node failed while the whole network had stopped
+                    put(t, "fail", 1 if i <= 98 else 0)
+                elif 40 < i <= 50:     # network stall alone: node fine, nothing to blame
+                    put(t, "warn", 1)
+                elif 10 < i <= 15:     # node's own failure
+                    put(t, "fail")
+                else:
+                    put(t, "ok")
+            r = st.report(now=now, interval=60)
+            causes = [(i["cause"], bool(i.get("stall_only"))) for i in r["incidents"]]
+            self.assertEqual(causes, [("node", False), ("network", True), ("network", False)])
+            self.assertEqual(r["day"]["incidents"], 1)          # only the node's own failure
+            self.assertEqual(r["day"]["down_s"], 300)
+            self.assertEqual(r["day"]["stalls"], 2)
+
+    def test_network_stall_needs_old_ledger_and_no_progress(self):
+        from datetime import datetime, timezone
+        now = 1_800_000_000.0
+        def root(age, led):
+            ts = datetime.fromtimestamp(now - age, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return {"history_latest_ledger": led, "history_latest_ledger_closed_at": ts}
+        self.assertIsNone(checks.network_stall(root(10, 5), None, now))
+        self.assertEqual(checks.network_stall(root(300, 5), None, now), 300)
+        self.assertEqual(checks.network_stall(root(300, 5), 5, now), 300)
+        self.assertIsNone(checks.network_stall(root(300, 6), 5, now))   # it moved: this clock is wrong, not the network
+        self.assertIsNone(checks.network_stall(None, 5, now))
+
+    def test_disk_forecast(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = Store(str(Path(d) / "s.db"))
+            t0 = 1_800_000_000.0
+            for h in range(0, 48):                       # 2 days, 2 GB used per day
+                st.add_disks([{"path": "/data", "free": 40e9 - h * (2e9 / 24), "total": 100e9},
+                              {"path": "/", "free": 50e9, "total": 60e9}], now=t0 + h * 3600)
+            st.add_disks([{"path": "/data", "free": 1, "total": 2}], now=t0 + 47 * 3600 + 10)   # throttled
+            tr = st.disk_trend(now=t0 + 48 * 3600)
+            self.assertAlmostEqual(tr["/data"]["use_per_day"] / 1e9, 2.0, places=2)
+            self.assertAlmostEqual(tr["/data"]["days_left"], 18.0, delta=0.2)   # 36.1 GB left at 2 GB a day
+            self.assertIsNone(tr["/"]["days_left"])      # not shrinking
+            self.assertEqual(Store(str(Path(d) / "e.db")).disk_trend(), {})
+            short = Store(str(Path(d) / "x.db"))
+            for h in range(6):
+                short.add_disks([{"path": "/", "free": 9e9 - h * 1e9}], now=t0 + h * 3600)
+            self.assertEqual(short.disk_trend(now=t0 + 6 * 3600), {})   # under 12 h: no guess
+        facts = {"disks": [{"path": "/data", "used_pct": 60.0, "free": 40e9}]}
+        def disk(trend):
+            return [c for c in system.system_checks(facts, disk_trend=trend) if c.id == "disk"][0]
+        self.assertEqual(disk(None).status, "ok")
+        self.assertEqual(disk({"/data": {"days_left": 16.1, "use_per_day": 2e9}}).status, "warn")
+        self.assertIn("full in about 16 days", disk({"/data": {"days_left": 16.1, "use_per_day": 2e9}}).detail)
+        self.assertEqual(disk({"/data": {"days_left": 3, "use_per_day": 9e9}}).status, "fail")
+        self.assertEqual(disk({"/data": {"days_left": 90, "use_per_day": 1e8}}).status, "ok")
+
+    def test_old_history_file_is_upgraded(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as d:
+            path = str(Path(d) / "old.db")
+            db = sqlite3.connect(path)
+            db.execute("CREATE TABLE samples (t REAL PRIMARY KEY, score INTEGER, level TEXT,"
+                       " local_ledger INTEGER, public_ledger INTEGER, lag INTEGER, report TEXT)")
+            db.execute("INSERT INTO samples VALUES (1e9, 100, 'ok', 1, 1, 0, '{}')")
+            db.commit(); db.close()
+            st = Store(path)
+            st.add({"checked_at": 2e9, "score": 50, "level": "warn", "local_ledger": 1, "public_ledger": 1, "lag": 0,
+                    "info": {"network_stall_s": 120}})
+            self.assertEqual(st._db.execute("SELECT stall FROM samples WHERE t = 2e9").fetchone()[0], 1)
+
+    def test_remote_history_comes_from_agent_with_fallback(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = dict(server.load_config({"DATA_DIR": d, "AGENT_URL": "http://10.0.0.5:18432",
+                                           "REMOTE_AGENT_TOKEN": "tok"}), port_scan=False)
+            seen = []
+            def agent(url, token, timeout, method="GET"):
+                seen.append((url, token))
+                return {"days": [], "incidents": [], "day": {}, "week": {}, "node_name": "n"}
+            app = server.App(cfg, Store(str(Path(d) / "s.db")), lambda u, t: {}, up, agent_fetch=agent)
+            out = app.history_report(-420)
+            self.assertEqual(out["source"], "node")
+            self.assertEqual(seen, [("http://10.0.0.5:18432/api/agent/report?tz=-420", "tok")])
+            def old_agent(url, token, timeout, method="GET"):
+                raise urllib.error.HTTPError(url, 404, "not found", {}, None)
+            app.agent_fetch = old_agent
+            self.assertEqual(app.history_report(0)["source"], "this copy")
 
     def test_history_report_endpoint_shape(self):
         with tempfile.TemporaryDirectory() as d:

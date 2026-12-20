@@ -93,6 +93,7 @@ h1, h2, p, ul, ol, dl { margin: 0; }
 @media (max-width: 1440px) { #checked { display: none; } }
 @media (max-width: 1150px) { .topbar .sep, #node, .keys > span:first-child { display: none; } }
 .brand { color: var(--accent); }
+.topbar h1 .logo { width: 1.25em; height: 1.25em; vertical-align: -0.28em; margin-right: 0.45em; border-radius: 22%; }
 .sep { color: var(--line); }
 .tag { padding: 0 6px; border: 1px solid currentColor; border-radius: 2px; font-size: 0.86rem; }
 .tag.warn { color: var(--warn); }
@@ -330,6 +331,7 @@ h3.sub { font-size: 0.95rem; color: var(--accent); margin: 14px 0 6px; font-weig
 .histtable th { text-align: left; color: var(--dim); font-weight: 400; padding: 2px 12px 2px 0; }
 .histtable td { padding: 2px 12px 2px 0; vertical-align: top; }
 .histtable tr.fail td { color: var(--fail); }
+.histtable tr.net td { color: var(--dim); }
 
 /* feedback dialog */
 .fbreport { max-height: min(36vh, 260px); white-space: pre-wrap; padding-bottom: 12px; }

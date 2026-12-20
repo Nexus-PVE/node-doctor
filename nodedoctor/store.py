@@ -19,17 +19,61 @@ class Store:
             " t REAL PRIMARY KEY, score INTEGER, level TEXT,"
             " local_ledger INTEGER, public_ledger INTEGER, lag INTEGER, report TEXT)"
         )
+        cols = [r[1] for r in self._db.execute("PRAGMA table_info(samples)")]
+        if "stall" not in cols:  # added in 0.6.0: the whole network had stopped closing ledgers
+            self._db.execute("ALTER TABLE samples ADD COLUMN stall INTEGER DEFAULT 0")
+        self._db.execute("CREATE TABLE IF NOT EXISTS disks (t REAL, path TEXT, free REAL, total REAL)")
         self._db.commit()
 
     def add(self, report: dict) -> None:
+        stall = 1 if (report.get("info") or {}).get("network_stall_s") else 0
         with self._lock:
             self._db.execute(
-                "INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO samples (t, score, level, local_ledger, public_ledger, lag, report, stall)"
+                " VALUES (?,?,?,?,?,?,?,?)",
                 (report["checked_at"], report["score"], report["level"], report["local_ledger"],
-                 report["public_ledger"], report["lag"], json.dumps(report)),
+                 report["public_ledger"], report["lag"], json.dumps(report), stall),
             )
             self._db.execute("DELETE FROM samples WHERE t < ?", (time.time() - KEEP_SECONDS,))
             self._db.commit()
+
+    def add_disks(self, disks: list, now: float | None = None, every: float = 600.0) -> None:
+        """Keep free space per watched folder, at most once per `every` seconds, for the forecast."""
+        now = time.time() if now is None else now
+        with self._lock:
+            for d in disks or []:
+                if not isinstance(d, dict) or not isinstance(d.get("free"), (int, float)) or not d.get("path"):
+                    continue
+                last = self._db.execute("SELECT MAX(t) FROM disks WHERE path = ?", (str(d["path"]),)).fetchone()[0]
+                if last is not None and now - last < every:
+                    continue
+                self._db.execute("INSERT INTO disks VALUES (?,?,?,?)",
+                                 (now, str(d["path"]), float(d["free"]), float(d.get("total") or 0)))
+            self._db.execute("DELETE FROM disks WHERE t < ?", (now - KEEP_SECONDS,))
+            self._db.commit()
+
+    def disk_trend(self, now: float | None = None, min_span: float = 12 * 3600) -> dict:
+        """Per folder: how fast free space shrinks (least squares over the kept days) and
+        how many days are left at that rate. No forecast until `min_span` of data exists."""
+        now = time.time() if now is None else now
+        out: dict = {}
+        with self._lock:
+            paths = [r[0] for r in self._db.execute("SELECT DISTINCT path FROM disks")]
+            for p in paths:
+                rows = self._db.execute("SELECT t, free FROM disks WHERE path = ? AND t >= ? ORDER BY t",
+                                        (p, now - KEEP_SECONDS)).fetchall()
+                if len(rows) < 6 or rows[-1][0] - rows[0][0] < min_span:
+                    continue
+                n = len(rows)
+                mt = sum(r[0] for r in rows) / n
+                mf = sum(r[1] for r in rows) / n
+                var = sum((r[0] - mt) ** 2 for r in rows)
+                slope = sum((r[0] - mt) * (r[1] - mf) for r in rows) / var if var else 0.0  # bytes per second
+                use_day = -slope * 86400
+                free = rows[-1][1]
+                out[p] = {"free": free, "use_per_day": round(use_day), "span_s": round(rows[-1][0] - rows[0][0]),
+                          "days_left": round(free / use_day, 1) if use_day > 1e6 else None}
+        return out
 
     def clear(self) -> None:
         """Forget all samples, e.g. after the app is pointed at a different node."""
@@ -71,16 +115,18 @@ class Store:
         gap = max(3 * interval, 900)
         today = (now + utc_offset_s) // 86400 * 86400 - utc_offset_s
         with self._lock:
-            rows = self._db.execute("SELECT t, level FROM samples WHERE t >= ? AND t <= ? ORDER BY t", (t0, now)).fetchall()
+            rows = self._db.execute("SELECT t, level, stall FROM samples WHERE t >= ? AND t <= ? ORDER BY t", (t0, now)).fetchall()
 
         def counter(start: float) -> dict:
             return {"start": start, "n": 0, "ok": 0, "warn": 0, "fail": 0, "monitored_s": 0}
         buckets = [counter(today - (days - 1 - i) * 86400) for i in range(days)]
         day, week = counter(now - 86400), counter(t0)
         incidents: list[dict] = []
+        stalls: list[dict] = []
         cur = None
+        scur = None
         prev = None
-        for t, lvl in rows:
+        for t, lvl, stall in rows:
             i = int((t - buckets[0]["start"]) // 86400)
             hit = [week] + ([day] if t >= day["start"] else []) + ([buckets[i]] if 0 <= i < days else [])
             gapped = prev is not None and t - prev > gap
@@ -93,6 +139,16 @@ class Store:
                 cur.update(end=prev, cut=True)
                 incidents.append(cur)
                 cur = None
+            if gapped and scur:
+                scur.update(end=prev, cut=True)
+                stalls.append(scur)
+                scur = None
+            if stall:
+                scur = scur or {"start": t, "end": None, "cut": False}
+            elif scur:
+                scur["end"] = t
+                stalls.append(scur)
+                scur = None
             if lvl == "fail":
                 cur = cur or {"start": t, "end": None, "cut": False}
             elif cur:
@@ -100,10 +156,23 @@ class Store:
                 incidents.append(cur)
                 cur = None
             prev = t
-        if cur:
-            if now - prev > gap:
-                cur.update(end=prev, cut=True)
-            incidents.append(cur)
+        for run, into in ((cur, incidents), (scur, stalls)):
+            if run:
+                if now - prev > gap:
+                    run.update(end=prev, cut=True)
+                into.append(run)
+
+        def stop(i: dict) -> float:
+            return now if i["end"] is None else i["end"]
+        # A failure while the whole network had stopped is the network's, not the node's.
+        for inc in incidents:
+            inc["cause"] = "network" if any(st["start"] <= stop(inc) and stop(st) >= inc["start"] for st in stalls) else "node"
+        for st in stalls:
+            if not any(i["cause"] == "network" and i["start"] <= stop(st) and stop(i) >= st["start"] for i in incidents):
+                st["cause"] = "network"
+                st["stall_only"] = True
+                incidents.append(st)
+        incidents.sort(key=lambda i: i["start"])
         for inc in incidents:
             inc["ongoing"] = inc["end"] is None
             inc["duration_s"] = round((now if inc["end"] is None else inc["end"]) - inc["start"])
@@ -120,10 +189,11 @@ class Store:
         for b in buckets + [day, week]:
             b["monitored_s"] = round(min(b["monitored_s"], 86400 if b in buckets else now - b["start"]))
             b["uptime"] = None if not b["n"] else round(100 * (b["n"] - b["fail"]) / b["n"], 2)
-            ends = [(now if i["end"] is None else i["end"], i["start"]) for i in incidents]
+            ends = [(stop(i), i["start"]) for i in incidents if i["cause"] == "node"]
             hi = b["start"] + 86400 if b in buckets else now
             over = [(min(e, hi), max(st, b["start"])) for e, st in ends if e >= b["start"] and st < hi]
             b["incidents"] = len(over)
+            b["stalls"] = sum(1 for i in incidents if i["cause"] == "network" and stop(i) >= b["start"] and i["start"] < hi)
             b["down_s"] = round(sum(e - st for e, st in over))
         return {"now": now, "days": buckets, "day": day, "week": week,
                 "incidents": recent, "incident_count": len(incidents)}

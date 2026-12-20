@@ -137,7 +137,12 @@ def consensus_check(core: dict) -> Check | None:
     return Check("consensus", "Consensus", OK, f"{agree} of {total} validators agree{lag}.", agree)
 
 
-def system_checks(facts: dict | None, disk_warn: float = DISK_WARN, expect_inbound: bool = True) -> list[Check]:
+def _gb(b: float) -> str:
+    return f"{b / 1e9:,.1f} GB" if b < 1e10 else f"{b / 1e9:,.0f} GB"
+
+
+def system_checks(facts: dict | None, disk_warn: float = DISK_WARN, expect_inbound: bool = True,
+                  disk_trend: dict | None = None) -> list[Check]:
     """Container, disk and clock checks from the helper's facts. Empty in container mode."""
     if facts is None:
         return []
@@ -204,8 +209,22 @@ def system_checks(facts: dict | None, disk_warn: float = DISK_WARN, expect_inbou
         pct = worst.get("used_pct", 0)
         st = FAIL if pct >= max(DISK_FAIL, disk_warn + 1) else WARN if pct >= disk_warn else OK
         free_gb = worst.get("free", 0) / 1e9
-        out.append(Check("disk", "Disk space", st,
-                         f"{pct:.0f}% used on {worst.get('path')}, {free_gb:,.0f} GB free.", pct))
+        detail = f"{pct:.0f}% used on {worst.get('path')}, {free_gb:,.0f} GB free."
+        # Forecast: the folder that fills up first, at the rate seen over the kept days.
+        trends = [(t["days_left"], p, t) for p, t in (disk_trend or {}).items()
+                  if isinstance(t, dict) and t.get("days_left") is not None]
+        if trends:
+            days, path, t = min(trends, key=lambda x: x[0])
+            grow = f"{path} grows about {_gb(t['use_per_day'])} a day"
+            if days < 7:
+                st = FAIL
+                detail = f"{detail} At the current rate {path} is full in about {max(days, 0.1):.0f} days ({grow}). Free space now."
+            elif days < 30:
+                st = WARN if st == OK else st
+                detail = f"{detail} At the current rate {path} is full in about {days:.0f} days ({grow})."
+            else:
+                detail = f"{detail} Full in about {days:.0f} days at the current rate."
+        out.append(Check("disk", "Disk space", st, detail, pct))
 
     clk = facts.get("clock") or {}
     if clk.get("synced") is True:

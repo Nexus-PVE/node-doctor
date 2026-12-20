@@ -17,7 +17,7 @@ The Pi Desktop app is the same code as the Linux install, packaged as a containe
 - **Display name:** Linux Node Doctor
 - **App id:** `node-doctor`
 - **Category:** Utility
-- **Icon:** `assets/` (blockchain pulse icon, 512 px). No Pi logo, no Pi colours, no "Pi" in the name.
+- **Icon:** `docs/brand/logo-512.png` (512 px, variant 6 of the Nexus by Winteric family, letters LND). No Pi logo, no Pi colours, no "Pi" in the name.
 - **Short description:** Health dashboard for a Pi Node running on Linux. Read-only.
 - **Description:**
   > Checks your Pi Node every minute and explains problems in plain words: sync against mainnet,
