@@ -52,6 +52,14 @@ function renderStatus(s) {
   lastFacts = s.facts;
   mode = s.mode;
   $("version").textContent = `v${s.version}`;
+  const WHERE = {
+    native: ["on this node", "Running on the Linux node itself"],
+    remote: ["via agent", "Pi Desktop app reading facts from the Linux node's agent"],
+    container: ["Pi Desktop app", "Pi Desktop (SoloHost) copy: network checks only"],
+  };
+  const w = WHERE[s.mode] || WHERE.container;
+  $("where").textContent = w[0];
+  $("where").title = w[1];
   $("demo").hidden = !s.demo;
   const h = s.host || {};
   $("host").textContent = s.node_name ? s.node_name : `host ${h.hostname || (s.mode === "container" ? "pi desktop" : "--")}`;

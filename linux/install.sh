@@ -143,6 +143,21 @@ if [ "$AGENT" = 1 ]; then
   echo "Tip: reserve ${LANIP:-this IP} for this machine in your router (DHCP reservation) so it never changes."
 fi
 
+# Clash checks: another program on our port, or an older Node Doctor container.
+WANT=$(sed -n 's/^PORT=//p' "$ENV"); WANT=${WANT:-18431}
+if ! systemctl is-active --quiet node-doctor.service 2>/dev/null && command -v ss >/dev/null \
+   && ss -ltnH 2>/dev/null | awk '{print $4}' | grep -q ":$WANT\$"; then
+  echo "warning: port $WANT is already in use by another program (see: sudo ss -ltnp | grep $WANT)."
+  echo "         Stop it, or set another PORT in $ENV and run: sudo systemctl restart node-doctor"
+fi
+if command -v docker >/dev/null; then
+  OLD=$(docker ps -a --format '{{.Names}} {{.Image}}' 2>/dev/null | awk '$2 ~ /node-doctor/ {print $1}' | tr '\n' ' ')
+  if [ -n "$OLD" ]; then
+    echo "note: an older Node Doctor container is on this machine: $OLD"
+    echo "      You only need one copy. Remove it with: sudo docker rm -f $OLD"
+  fi
+fi
+
 PY=$(command -v python3)
 install -d -m 0755 /etc/systemd/system
 for u in $UNITS; do

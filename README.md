@@ -12,6 +12,29 @@ OpenAI-compatible model you choose).
 
 Not affiliated with or endorsed by the Pi Core Team.
 
+## Start here
+
+Where does your Pi Node run?
+
+- **On a Linux machine, and you check it on that machine (or over SSH):**
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/get.sh | sudo sh
+  ```
+- **On a Linux machine, and you want to see it in Pi Desktop on your Windows or Mac PC:**
+  run this on the Linux node (use your PC's LAN IP), then follow [Agent mode](#agent-mode-linux-node--pi-desktop-on-another-computer):
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/get.sh | sudo sh -s -- --agent --allow-from 192.168.1.30
+  ```
+- **In Pi Desktop on Windows or Mac:** you probably don't need this app; Pi Desktop's own
+  Troubleshooting page covers that node.
+
+Updating later is one command on the node: `sudo node-doctor update`. The top bar of the
+dashboard always says which copy you are looking at: **on this node**, **via agent** (Pi Desktop
+reading a Linux node) or **Pi Desktop app** (network checks only), next to the version number.
+
+**Upgrading from 0.1.x?** Uninstall the old Node Doctor in Pi Desktop first (and remove any
+container you started by hand: `docker ps -a --filter name=node-doctor`), then use the commands above.
+
 ## Three ways to run it
 
 | Setup | What you install | What you see |
@@ -23,12 +46,11 @@ Not affiliated with or endorsed by the Pi Core Team.
 ### Native install (Linux, systemd)
 
 ```sh
-git clone https://github.com/Nexus-PVE/node-doctor.git
-cd node-doctor
-sudo ./linux/install.sh            # add --agent to serve facts to Pi Desktop (see below)
+curl -fsSL https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/get.sh | sudo sh
+# or from a copy of the source:  sudo ./linux/install.sh   (add --agent for Pi Desktop, see below)
 ```
 
-Requires Python 3.10+ and systemd. It creates:
+Requires systemd. Python 3.8+ is installed for you if missing. It creates:
 
 - `node-doctor.service`: the dashboard, as the unprivileged user `node-doctor`, heavily sandboxed.
   It listens on `127.0.0.1:18431` because the dashboard has no login. From your laptop:

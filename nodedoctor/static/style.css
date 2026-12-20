@@ -39,6 +39,7 @@ h1, h2, p, ul, ol, dl { margin: 0; }
 .sep { color: var(--line); }
 .tag { padding: 0 6px; border: 1px solid currentColor; border-radius: 2px; font-size: 0.86rem; }
 .tag.warn { color: var(--warn); }
+.tag.where { color: var(--accent); white-space: nowrap; }
 
 button {
   font: inherit; color: var(--text); background: #18222d; border: 1px solid var(--line);
