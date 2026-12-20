@@ -174,6 +174,27 @@ scrape_configs:
 In Uptime Kuma, add an "HTTP(s) - Keyword" monitor for `http://127.0.0.1:18431/metrics` with the
 keyword `node_doctor_healthy 1`.
 
+### Grafana dashboard
+
+A ready-made dashboard is in [`grafana/linux-node-doctor.json`](grafana/linux-node-doctor.json).
+It reads the `/metrics` above through Prometheus, so set up the scrape first.
+
+1. In Grafana, open **Dashboards › New › Import**.
+2. Upload `grafana/linux-node-doctor.json` (or paste its contents).
+3. Pick your Prometheus data source and click **Import**.
+
+It shows: health, score, ledgers behind, 24 h uptime, peers, quorum and clock at the top; ledger
+lag, a timeline of every check and the score over time; peers, quorum validators and quorum lag;
+ledger apply time, container CPU and memory, disk use, restarts, history publish failures, a
+scheduled protocol upgrade and how long ago Node Doctor last checked. The **Node** menu picks one or
+more nodes when Prometheus scrapes several. Tested with Grafana 13.4 and Prometheus 3.
+
+![Grafana dashboard with demo data](docs/grafana.png)
+
+The picture uses made-up data (one incident around 04:00), not a real node. If Prometheus runs on
+another machine, Node Doctor must listen on an address it can reach (`BIND`), and anyone who can
+reach that port can read the page and the metrics: keep it on a private network.
+
 ### Network view
 
 Press **Network** (key `n`) for what your own node sees on the network right now: operations per
