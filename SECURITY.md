@@ -20,6 +20,11 @@ Only the latest release gets fixes.
 - Dashboard: unprivileged `node-doctor` user, systemd sandbox (`ProtectSystem=strict`, no
   capabilities), loopback-only by default, strict Content-Security-Policy, no third-party code.
 - Helper: root, fixed argument lists (no shell), only `docker ps/inspect/stats/logs`,
-  `timedatectl show` and `ufw status`. It counts log lines and drops their text.
+  `timedatectl show` and `ufw status`, plus `pi-node status` when Pi's CLI is installed
+  (`PINODE_STATUS=off` turns it off; lines naming a seed, secret, private key or passphrase are
+  dropped). It counts log lines and drops their text.
+- Terminal: the dashboard only shows an `ssh` command and an `ssh://` link for your own terminal.
+  It has no shell, holds no SSH key and runs no commands. The SSH login setting rejects options and
+  spaces, so a saved value can't smuggle `-o` flags into the command.
 - Agent: separate listener serving one path, bearer token of at least 24 characters, compared in
   constant time. Plain HTTP on the LAN: keep it firewalled to your own PC.

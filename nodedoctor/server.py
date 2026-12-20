@@ -23,7 +23,7 @@ from . import alerts, checks, doctor, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 def default_gateway(route_file: str = "/proc/net/route") -> str:
@@ -95,6 +95,7 @@ def load_config(env: dict | None = None, resolve: bool | None = None) -> dict:
         "remote_token": e.get("REMOTE_AGENT_TOKEN", "").strip(),
         # From the Settings dialog (or env).
         "node_name": e.get("NODE_NAME", "").strip(),
+        "ssh_target": e.get("SSH_TARGET", "").strip(),
         "node_host": node_typed,
         "container_name": e.get("CONTAINER_NAME", "").strip(),
         "expect_inbound": e.get("EXPECT_INBOUND", "on") != "off",
@@ -203,7 +204,7 @@ class App:
         return system.host_stats() if self.cfg.get("host_stats") else None
 
     LIVE_KEYS = ("horizon_url", "history_url", "peer_host", "interval", "alert_url", "agent_url",
-                 "remote_token", "node_name", "node_host", "container_name", "expect_inbound", "disk_warn")
+                 "remote_token", "node_name", "ssh_target", "node_host", "container_name", "expect_inbound", "disk_warn")
 
     def settings_view(self) -> dict:
         return settings.public_view(settings.load(self.cfg["data_dir"]), self.cfg)
@@ -227,6 +228,17 @@ class App:
             # new node look unhealthy for 24 h.
             self.store.clear()
         return self.settings_view()
+
+    def ssh_target(self) -> dict:
+        """What 'Open in Terminal' connects to: the Settings value, else the node address.
+        A loopback address only works on the node itself, so then the node's host name."""
+        t = self.cfg.get("ssh_target", "")
+        if t:
+            return {"target": t, "set": True}
+        host = self.cfg.get("peer_host", "")
+        if host in ("127.0.0.1", "localhost", "::1", ""):
+            host = (self.host() or {}).get("hostname", "") or host
+        return {"target": host, "set": False}
 
     def agent_payload(self) -> dict:
         return {"version": VERSION, "host": system.host_stats(),
@@ -259,6 +271,7 @@ class App:
                 "interval": self.cfg["interval"],
                 "ai": "ai" if self.cfg["ai_base_url"] else "rules",
                 "node_name": self.cfg.get("node_name", ""),
+                "ssh": self.ssh_target(),
                 "mode": ("remote" if self.cfg.get("agent_url") else
                          "native" if self.cfg.get("host_stats") or self.cfg.get("facts_file") else "container"),
                 "demo": bool(self.cfg.get("demo")),

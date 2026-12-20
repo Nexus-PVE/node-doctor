@@ -21,6 +21,10 @@
     <i class="dot" aria-hidden="true"></i><span id="live-text">connecting...</span>
   </span>
   <span id="checked" class="dim"></span>
+  <button id="open-terminal" type="button" title="Terminal: ssh to the node and pi-node status (t)" aria-haspopup="dialog">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-5-6-5" /><path d="M12 19h8" /></svg>
+    Terminal
+  </button>
   <button id="open-settings" type="button" title="Settings (s)" aria-haspopup="dialog">
     <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
     Settings
@@ -95,7 +99,7 @@
 </main>
 
 <footer class="keys">
-  <span class="dim small"><kbd>r</kbd> check now &nbsp;<kbd>s</kbd> settings</span>
+  <span class="dim small"><kbd>r</kbd> check now &nbsp;<kbd>t</kbd> terminal &nbsp;<kbd>s</kbd> settings</span>
   <button id="diagnose" type="button"><kbd>d</kbd> Ask doctor</button>
   <span class="grow"></span>
   <span class="dim small">Read-only. Never asks for your seed phrase, passphrase or wallet keys.</span>
@@ -126,6 +130,10 @@
       <input id="f-CONTAINER_NAME" name="CONTAINER_NAME" class="only-native" autocomplete="off" spellcheck="false" placeholder="auto-detect" aria-describedby="h-CONTAINER_NAME">
       <p class="help only-native" id="h-CONTAINER_NAME">Docker container name, e.g. mainnet. Empty = find the pi-node container automatically.</p>
 
+      <label for="f-SSH_TARGET">SSH login</label>
+      <input id="f-SSH_TARGET" name="SSH_TARGET" autocomplete="off" spellcheck="false" placeholder="user@192.168.1.20 or an ssh alias" aria-describedby="h-SSH_TARGET">
+      <p class="help" id="h-SSH_TARGET">Used by the Terminal button. Empty = the node address. An alias from your ~/.ssh/config works too.</p>
+
       <label for="f-CHECK_INTERVAL">Check every</label>
       <select id="f-CHECK_INTERVAL" name="CHECK_INTERVAL">
         <option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option>
@@ -155,6 +163,21 @@
       <button type="submit" id="settings-save" class="primary">Save</button>
     </div>
   </form>
+</dialog>
+<dialog id="terminal" aria-labelledby="terminal-title">
+  <h2 id="terminal-title">Terminal</h2>
+  <p class="dim small">Node Doctor never runs commands for you. This opens your own terminal with your own SSH keys.</p>
+  <div class="sshrow">
+    <code id="ssh-cmd" class="cmd">ssh --</code>
+    <button type="button" id="ssh-copy">Copy</button>
+    <a id="ssh-open" class="btn primary" href="#">Open in Terminal</a>
+  </div>
+  <p id="ssh-note" class="help small"></p>
+  <h3 class="sub">pi-node status <span id="pn-age" class="dim small"></span></h3>
+  <pre id="pn-text" class="report" tabindex="0" aria-label="Latest pi-node status report"></pre>
+  <div class="actions">
+    <button type="button" id="terminal-close" class="primary">Close</button>
+  </div>
 </dialog>
 <script src="app.js"></script>
 </body>

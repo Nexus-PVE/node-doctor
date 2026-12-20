@@ -126,6 +126,37 @@ def facts(**over):
     return f
 
 
+class PiNodeStatusTest(unittest.TestCase):
+    RAW = ("\x1b[1m Container Status\x1b[0m\nState: Synced!\nYour seed phrase is alpha beta\n"
+           "Authenticated: 20 incoming, 7 outgoing\nPending: 0 incoming, 5 outgoing\n")
+
+    def test_parsed_cleaned_and_secret_lines_hidden(self):
+        pn = collect.pinode_facts(None, 1000.0, which=lambda n: "/usr/local/bin/pi-node",
+                                  runner=lambda argv: self.RAW)
+        self.assertNotIn("\x1b", pn["text"])
+        self.assertNotIn("alpha", pn["text"])
+        self.assertIn("[line hidden by Node Doctor]", pn["text"])
+        self.assertEqual((pn["peers_in"], pn["peers_out"], pn["pending_out"]), (20, 7, 5))
+
+    def test_not_installed_off_and_cached(self):
+        self.assertIsNone(collect.pinode_facts(None, 1000.0, which=lambda n: None))
+        prev = {"at": 900.0, "text": "old"}
+        calls = []
+        pn = collect.pinode_facts(prev, 1000.0, which=lambda n: "/x", runner=lambda a: calls.append(a) or "")
+        self.assertEqual((pn, calls), (prev, []))
+        with unittest.mock.patch.dict(os.environ, {"PINODE_STATUS": "off"}):
+            self.assertIsNone(collect.pinode_facts(None, 1000.0, which=lambda n: "/x"))
+
+    def test_peer_check_prefers_authenticated_counts(self):
+        f = facts(container={"name": "m", "state": "running", "peers_in": 25, "peers_out": 16})
+        f["pinode"] = {"at": f["collected_at"] - 60, "peers_in": 20, "peers_out": 7, "pending_out": 5}
+        c = {x.id: x for x in system.system_checks(f)}
+        self.assertEqual(c["peers"].detail, "20 incoming, 7 outgoing (5 more connecting).")
+        f["pinode"]["at"] = f["collected_at"] - 3600   # stale report: fall back to TCP counts
+        c = {x.id: x for x in system.system_checks(f)}
+        self.assertTrue(c["peers"].detail.startswith("25 incoming"))
+
+
 class SystemChecksTest(unittest.TestCase):
     def by_id(self, f):
         return {c.id: c for c in system.system_checks(f)}
@@ -333,6 +364,24 @@ class SettingsTest(unittest.TestCase):
         self.app.cfg.update(agent_url="http://10.0.0.5:18432", remote_token="t")
         self.app.agent_fetch = unittest.mock.Mock(side_effect=http.client.IncompleteRead(b""))
         self.assertIn("Can't reach the Linux node agent", self.app._remote()["error"])
+
+    def test_ssh_target(self):
+        v = self.st.validate
+        self.assertEqual(v({"SSH_TARGET": " kenneth@10.0.0.5 "}, {})["SSH_TARGET"], "kenneth@10.0.0.5")
+        self.assertEqual(v({"SSH_TARGET": "vm110"}, {})["SSH_TARGET"], "vm110")
+        for bad in ("-oProxyCommand=x", "a b@host", "u@-x", "u@host;rm"):
+            with self.assertRaises(ValueError, msg=bad):
+                v({"SSH_TARGET": bad}, {})
+        self.assertEqual(self.app.ssh_target(), {"target": "node", "set": False})
+        self.post({"SSH_TARGET": "me@10.0.0.5"})
+        self.assertEqual(self.app.ssh_target(), {"target": "me@10.0.0.5", "set": True})
+
+    def test_token_tail_only(self):
+        tok = "x" * 28 + "ab12"
+        self.post({"AGENT_URL": "http://10.0.0.5:18432", "REMOTE_AGENT_TOKEN": tok})
+        view = self.app.settings_view()
+        self.assertEqual(view["REMOTE_AGENT_TOKEN_end"], "ab12")
+        self.assertNotIn(tok, json.dumps(view))
 
     def test_settings_survive_restart(self):
         self.post({"NODE_HOST": "10.9.9.9"})

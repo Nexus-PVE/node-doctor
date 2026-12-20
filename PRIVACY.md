@@ -11,7 +11,7 @@ sign-in and no server of its own.
 - The public Pi mainnet API (api.mainnet.minepi.com), to compare ledgers.
 - Only if you turn on "Peer details": the `/info` and `/peers` pages of your node's stellar-core admin port. Peer addresses are counted and then discarded, never stored or shown.
 
-- Native Linux install only: load, memory, swap and uptime from `/proc`; and, through the read-only helper, the node container's state, restart count, CPU and memory use, the number of error lines in its log in the last 10 minutes (the log text is not kept), free disk space, clock sync status and whether `ufw` allows the node ports.
+- Native Linux install only: load, memory, swap and uptime from `/proc`; and, through the read-only helper, the node container's state, restart count, CPU and memory use, the number of error lines in its log in the last 10 minutes (the log text is not kept), free disk space, clock sync status and whether `ufw` allows the node ports; and, if Pi's `pi-node` command is installed, the text of its `pi-node status` report, with any line that mentions a seed, secret, private key or passphrase removed before it is stored.
 
 It never asks for, reads or stores your seed phrase, passphrase, wallet keys or node files. The SoloHost sandbox does not let it read your computer's files.
 

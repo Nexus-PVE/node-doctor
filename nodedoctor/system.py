@@ -81,6 +81,21 @@ def load_facts(path: str, now: float | None = None) -> dict | None:
     return data
 
 
+def peer_counts(facts: dict) -> dict | None:
+    """Peer counts: Pi's own authenticated numbers from `pi-node status` when recent,
+    otherwise the open TCP connections the helper counted (these include peers still
+    connecting, so they run higher)."""
+    pn = facts.get("pinode") or {}
+    collected = float(facts.get("collected_at") or 0)
+    if "peers_in" in pn and collected - float(pn.get("at") or 0) < 900:
+        keys = ("peers_in", "peers_out", "pending_in", "pending_out")
+        return dict({k: int(pn[k]) for k in keys if k in pn}, source="pi-node")
+    c = facts.get("container") or {}
+    if "peers_in" in c:
+        return {"peers_in": c.get("peers_in", 0), "peers_out": c.get("peers_out", 0), "source": "tcp"}
+    return None
+
+
 def system_checks(facts: dict | None, disk_warn: float = DISK_WARN, expect_inbound: bool = True) -> list[Check]:
     """Container, disk and clock checks from the helper's facts. Empty in container mode."""
     if facts is None:
@@ -110,8 +125,9 @@ def system_checks(facts: dict | None, disk_warn: float = DISK_WARN, expect_inbou
             detail += f", {e} error {'line' if e == 1 else 'lines'} in 10 min"
         out.append(Check("container", "Node container", st, detail + ".", "running"))
 
-    if c.get("state") == "running" and "peers_in" in c:
-        pin, pout = c.get("peers_in", 0), c.get("peers_out", 0)
+    counts = peer_counts(facts)
+    if c.get("state") == "running" and counts:
+        pin, pout = counts["peers_in"], counts["peers_out"]
         if pin + pout == 0:
             out.append(Check("peers", "Peer connections", WARN,
                              "No peer connections. The node cannot talk to the network.", 0))
@@ -123,7 +139,9 @@ def system_checks(facts: dict | None, disk_warn: float = DISK_WARN, expect_inbou
                              f"{pout} outgoing, no incoming. Other nodes can't reach you: forward TCP "
                              "31400-31409 on your router to this machine.", pout))
         else:
-            out.append(Check("peers", "Peer connections", OK, f"{pin} incoming, {pout} outgoing.", pin + pout))
+            pend = counts.get("pending_out", 0) + counts.get("pending_in", 0)
+            extra = f" ({pend} more connecting)" if pend else ""
+            out.append(Check("peers", "Peer connections", OK, f"{pin} incoming, {pout} outgoing{extra}.", pin + pout))
 
     disks = facts.get("disks") or []
     if disks:

@@ -60,7 +60,10 @@ Requires systemd. Python 3.8+ is installed for you if missing. It creates:
   (a different local port, because the Pi Desktop copy of Node Doctor uses 18431 on your PC).
 - `node-doctor-collect.timer`: a read-only helper that runs as root once a minute, because the
   Docker socket and `ufw` need root. It runs only `docker ps/inspect/stats/logs`, `timedatectl show`
-  and `ufw status`, and writes one JSON file. Container logs are counted, never stored.
+  and `ufw status`, and writes one JSON file. Container logs are counted, never stored. If Pi's own
+  `pi-node` command is installed, it also keeps the `pi-node status` report (every 5 minutes, colours
+  removed, any line mentioning a seed, secret, private key or passphrase hidden). Set
+  `PINODE_STATUS=off` in the env file to skip that.
 - Settings in `/etc/node-doctor/node-doctor.env`. Restart after changes: `sudo systemctl restart node-doctor`.
 
 Manage it afterwards with one command:
@@ -105,6 +108,14 @@ interfaces, so they keep working. Only the Pi Desktop side stores the node's add
 Settings, or better, reserve the IP for the node in your router (DHCP reservation). With an agent
 set, you only enter one address: the node address defaults to the agent's.
 
+## Terminal
+
+Press **Terminal** (or `t`) for a one-click hand-off to your own terminal: **Open in Terminal** opens
+`ssh://` in your system's terminal (macOS and most Linux desktops), **Copy** gives you the `ssh`
+command for anything else (PowerShell on Windows). It uses your own SSH keys; Node Doctor never runs
+commands for you and holds no SSH key. Set the login (`you@192.168.1.20` or an alias from
+`~/.ssh/config`) in Settings › SSH login. The same dialog shows the latest `pi-node status` report.
+
 ## Supported Linux
 
 Any systemd distro with Python 3.8+ (the installer installs Python if it is missing, using apt, dnf,
@@ -125,6 +136,7 @@ Unraid and Alpine; use the Docker image there.
 | Node container | Docker, via the helper | Stopped, unhealthy, killed for memory, restarts, error lines |
 | Disk space | Root and the node's data volume | Warn at 85%, fail at 95% |
 | Clock sync | `timedatectl` | A drifting clock stops consensus |
+| Peer connections | `pi-node status` (authenticated peers), else open TCP connections | Open connections include peers still connecting, so they run higher |
 
 ## Security model
 

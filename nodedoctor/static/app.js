@@ -55,6 +55,7 @@ function tick() {
 }
 
 function renderStatus(s) {
+  lastStatus = s;
   const r = s.report;
   lastFacts = s.facts;
   mode = s.mode;
@@ -196,7 +197,11 @@ function renderContainer(s) {
 }
 
 function peerText(r, s) {
-  const i = r.info || {}, c = (s.facts && s.facts.container) || {};
+  const i = r.info || {}, c = (s.facts && s.facts.container) || {}, pn = (s.facts && s.facts.pinode) || {};
+  if (pn.peers_in !== undefined && (s.facts.collected_at || 0) - (pn.at || 0) < 900) {
+    const pend = (pn.pending_in || 0) + (pn.pending_out || 0);
+    return `${pn.peers_in} incoming · ${pn.peers_out} outgoing${pend ? ` · ${pend} connecting` : ""}`;
+  }
   if (c.peers_in !== undefined) return `${c.peers_in} incoming · ${c.peers_out} outgoing`;
   if (i.peers_in !== undefined) return `${i.peers_in} incoming · ${i.peers_out} outgoing`;
   if (i.peers_authenticated !== undefined) return `${i.peers_authenticated} connected`;
@@ -414,7 +419,8 @@ async function openSettings(focusId) {
       if (el.type === "password") {
         el.value = "";
         const [isSet, notSet] = SECRET_HELP[el.name];
-        $(`h-${el.name}`).textContent = v[`${el.name}_set`] ? isSet : notSet;
+        const end = v[`${el.name}_end`] ? ` (ends in …${v[`${el.name}_end`]})` : "";
+        $(`h-${el.name}`).textContent = v[`${el.name}_set`] ? isSet.replace(".", `${end}.`) : notSet;
       } else if (v[el.name] !== undefined) {
         el.value = v[el.name];
       }
@@ -452,6 +458,43 @@ async function saveSettings(ev) {
   } finally { btn.disabled = false; }
 }
 
+// Terminal: hand off to the user's own terminal and keys; show Pi's own status report.
+let lastStatus = null;
+function shellQuote(t) { return /^[A-Za-z0-9_.@:-]+$/.test(t) ? t : `'${t.replace(/'/g, "")}'`; }
+function openTerminal() {
+  const s = lastStatus || {};
+  const ssh = s.ssh || {};
+  const target = ssh.target || "";
+  const cmd = target ? `ssh ${shellQuote(target)}` : "";
+  $("ssh-cmd").textContent = cmd || "ssh (set the SSH login in Settings)";
+  $("ssh-copy").disabled = !cmd;
+  const open = $("ssh-open");
+  if (target && /^[A-Za-z0-9_.@:-]+$/.test(target)) { open.href = `ssh://${target}`; open.removeAttribute("aria-disabled"); }
+  else { open.removeAttribute("href"); open.setAttribute("aria-disabled", "true"); }
+  $("ssh-note").textContent = (ssh.set ? "" : "Using the node address. Set your SSH login in Settings (e.g. you@192.168.1.20). ") +
+    "Open in Terminal works on macOS and most Linux desktops; on Windows, copy the command into PowerShell.";
+  const pn = (s.facts || {}).pinode;
+  if (pn && (pn.text || pn.error)) {
+    $("pn-text").textContent = pn.text || pn.error;
+    $("pn-age").textContent = pn.at ? `· ${dur(Math.max(0, (s.now || Date.now() / 1000) - pn.at))} ago, refreshed every 5 min` : "";
+  } else {
+    $("pn-age").textContent = "";
+    $("pn-text").textContent = s.mode === "container"
+      ? "Connect the Node Doctor agent on your Linux node (Settings) to see Pi's own pi-node status report here."
+      : "Pi's pi-node command was not found on the node, or PINODE_STATUS=off. Node Doctor shows its report here when it is installed.";
+  }
+  $("terminal").showModal();
+  $("terminal-close").focus();
+}
+$("ssh-copy").addEventListener("click", async () => {
+  const t = $("ssh-cmd").textContent;
+  try { await navigator.clipboard.writeText(t); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($("ssh-cmd")); getSelection().removeAllRanges(); getSelection().addRange(r); }
+  $("ssh-copy").textContent = "Copied";
+  setTimeout(() => { $("ssh-copy").textContent = "Copy"; }, 1500);
+});
+$("open-terminal").addEventListener("click", openTerminal);
+$("terminal-close").addEventListener("click", () => $("terminal").close());
 $("open-settings").addEventListener("click", openSettings);
 $("connect").addEventListener("click", () => openSettings("f-AGENT_URL"));
 $("settings-cancel").addEventListener("click", () => $("settings").close());
@@ -460,7 +503,8 @@ $("recheck").addEventListener("click", recheck);
 $("diagnose").addEventListener("click", diagnose);
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-  if ($("settings").open) return;
+  if ($("settings").open || $("terminal").open) return;
+  if (e.key === "t") { e.preventDefault(); openTerminal(); }
   if (e.key === "s") { e.preventDefault(); openSettings(); }
   if (e.key === "r") recheck();
   if (e.key === "d") diagnose();
