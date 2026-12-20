@@ -515,6 +515,47 @@ $("network").addEventListener("close", () => { clearInterval(netTimer); netTimer
 $("open-network").addEventListener("click", openNetwork);
 $("network-close").addEventListener("click", () => $("network").close());
 
+// Feedback: build a report the user can read, then hand off to GitHub in their own browser.
+const ISSUES = "https://github.com/Nexus-PVE/node-doctor/issues/new";
+function maskText(t) {
+  return String(t).replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, "x.x.x.x").replace(/\b[0-9a-f]{0,4}(:[0-9a-f]{0,4}){3,7}\b/gi, "x:x")
+    .replace(/\b[A-Z2-7]{50,}\b/g, "[id]");
+}
+function buildReport() {
+  const s = lastStatus || {}, r = s.report || {}, i = r.info || {}, p = s.platform || {}, f = s.facts || {};
+  const lines = [`Linux Node Doctor ${s.version || "?"} · ${s.mode || "?"} mode${s.demo ? " · demo data" : ""}`];
+  lines.push(`App runs on: ${[p.os, p.arch, p.python && `Python ${p.python}`].filter(Boolean).join(" · ") || "unknown"}`);
+  const node = [i.core_version && `core ${i.core_version}`, i.horizon_version && `horizon ${i.horizon_version}`,
+    i.protocol !== undefined && `protocol ${i.protocol}`, (f.container || {}).image && `image ${(f.container.image.split(":")[1] || f.container.image)}`].filter(Boolean);
+  lines.push(`Node: ${node.join(" · ") || "no details"}`);
+  lines.push(`Health: ${r.score ?? "--"}/100 (${r.level || "unknown"})`);
+  const checks = r.checks || [];
+  lines.push(`Checks: ${checks.map((c) => `${c.id} ${c.status}`).join(", ") || "none yet"}`);
+  for (const c of checks) if (c.status !== "ok") lines.push(`- ${c.label}: ${c.detail}`);
+  if (f.age_s !== undefined) lines.push(`Helper data: ${f.age_s}s old${f.stale ? " (stale)" : ""}${f.agent_error ? ` · agent: ${f.agent_error}` : ""}`);
+  else lines.push("Helper data: none");
+  lines.push(`Browser: ${navigator.userAgent} · ${window.innerWidth}x${window.innerHeight}`);
+  return maskText(lines.join("\n")).slice(0, 3000);
+}
+function openFeedback() {
+  const rep = buildReport();
+  $("fb-report").textContent = rep;
+  const q = encodeURIComponent(rep);
+  $("fb-bug").href = `${ISSUES}?template=bug.yml&report=${q}`;
+  $("fb-install").href = `${ISSUES}?template=install-problem.yml&report=${q}`;
+  $("fb-idea").href = `${ISSUES}?template=idea.yml`;
+  $("feedback").showModal();
+  $("feedback-close").focus();
+}
+$("fb-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("fb-report").textContent); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($("fb-report")); getSelection().removeAllRanges(); getSelection().addRange(r); }
+  $("fb-copy").textContent = "Copied";
+  setTimeout(() => { $("fb-copy").textContent = "Copy report"; }, 1500);
+});
+$("open-feedback").addEventListener("click", openFeedback);
+$("feedback-close").addEventListener("click", () => $("feedback").close());
+
 // Theme: saved in Settings on the server; cached here so the page opens in it without a flash.
 const THEMES = ["default", "dracula", "gruvbox", "nord", "green", "paper"];
 function applyTheme(t) {
@@ -714,7 +755,8 @@ $("recheck").addEventListener("click", recheck);
 $("diagnose").addEventListener("click", diagnose);
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-  if ($("settings").open || $("terminal").open || $("network").open) return;
+  if ($("settings").open || $("terminal").open || $("network").open || $("feedback").open) return;
+  if (e.key === "f") { e.preventDefault(); openFeedback(); }
   if (e.key === "n") { e.preventDefault(); openNetwork(); }
   if (e.key === "t") { e.preventDefault(); openTerminal(); }
   if (e.key === "s") { e.preventDefault(); openSettings(); }

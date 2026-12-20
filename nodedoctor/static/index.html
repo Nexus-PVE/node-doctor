@@ -106,6 +106,7 @@
 <footer class="keys">
   <span class="dim small"><kbd>r</kbd> check now &nbsp;<kbd>n</kbd> network &nbsp;<kbd>t</kbd> terminal &nbsp;<kbd>s</kbd> settings</span>
   <button id="diagnose" type="button"><kbd>d</kbd> Ask doctor</button>
+  <button id="open-feedback" type="button" title="Report a problem or suggest an idea (f)" aria-haspopup="dialog"><kbd>f</kbd> Feedback</button>
   <span class="grow"></span>
   <span class="dim small">Read-only. Never asks for your seed phrase, passphrase or wallet keys.</span>
 </footer>
@@ -212,6 +213,22 @@
   <pre id="pn-text" class="report" tabindex="0" aria-label="Latest pi-node status report"></pre>
   <div class="actions">
     <button type="button" id="terminal-close" class="primary">Close</button>
+  </div>
+</dialog>
+<dialog id="feedback" aria-labelledby="feedback-title">
+  <h2 id="feedback-title">Feedback</h2>
+  <p class="small">Tell us what is hard, broken or missing. Node Doctor sends nothing by itself: you choose what to post, on the project's public GitHub page.</p>
+  <h3 class="sub">app report <span class="dim small">versions and check results; addresses are masked, no tokens</span></h3>
+  <pre id="fb-report" class="report fbreport" tabindex="0" aria-label="App report to include with your feedback"></pre>
+  <div class="actions left fbactions">
+    <button type="button" id="fb-copy">Copy report</button>
+    <a id="fb-bug" class="btn primary" target="_blank" rel="noopener noreferrer" href="#">Report a problem</a>
+    <a id="fb-install" class="btn" target="_blank" rel="noopener noreferrer" href="#">Install problem</a>
+    <a id="fb-idea" class="btn" target="_blank" rel="noopener noreferrer" href="#">Suggest an idea</a>
+  </div>
+  <p class="help small">The buttons open GitHub in your browser with the report filled in. You need a free GitHub account. Never post your agent token, wallet phrase or node seed.</p>
+  <div class="actions">
+    <button type="button" id="feedback-close">Close</button>
   </div>
 </dialog>
 <dialog id="network" aria-labelledby="network-title">

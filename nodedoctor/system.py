@@ -63,6 +63,20 @@ def host_stats(proc: str = "/proc") -> dict:
     return stats
 
 
+def platform_info(os_release: str = "/etc/os-release") -> dict:
+    """What this copy runs on, for the user's own feedback report. No host name, no addresses."""
+    import platform
+    out = {"python": platform.python_version(), "arch": platform.machine()}
+    try:
+        with open(os_release) as f:
+            for line in f:
+                if line.startswith("PRETTY_NAME="):
+                    out["os"] = line.split("=", 1)[1].strip().strip('"')[:60]
+    except OSError:
+        pass
+    return out
+
+
 def load_facts(path: str, now: float | None = None) -> dict | None:
     """The helper's JSON, with 'stale': True when it is older than 5 minutes."""
     if not path:

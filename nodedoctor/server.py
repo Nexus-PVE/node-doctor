@@ -464,6 +464,7 @@ class App:
                 "ssh": self.ssh_target(),
                 "theme": self.cfg.get("theme", "default"),
                 "mode": self.mode(),
+                "platform": system.platform_info(),
                 "demo": bool(self.cfg.get("demo")),
                 "host": self.host(),
                 "facts": public_facts(self.facts())}

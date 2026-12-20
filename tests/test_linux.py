@@ -792,3 +792,23 @@ class NetworkViewTest(unittest.TestCase):
                 raise urllib.error.URLError("refused")
             app3 = server.App(cfg, Store(str(Path(d) / "u.json")), dead, up)
             self.assertIn("did not answer", app3.network()["error"])
+
+
+class FeedbackTest(unittest.TestCase):
+    def test_platform_info_has_no_host_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "os-release"
+            p.write_text('NAME="Debian"\nPRETTY_NAME="Debian GNU/Linux 13 (trixie)"\n')
+            info = system.platform_info(str(p))
+            self.assertEqual(info["os"], "Debian GNU/Linux 13 (trixie)")
+            self.assertEqual(set(info), {"os", "python", "arch"})
+            self.assertNotIn("os", system.platform_info(str(Path(d) / "missing")))
+
+    def test_issue_forms_exist_and_match_the_app(self):
+        root = Path(__file__).resolve().parent.parent
+        js = (root / "nodedoctor" / "static" / "app.js").read_text()
+        for name in ("bug.yml", "install-problem.yml", "idea.yml"):
+            text = (root / ".github" / "ISSUE_TEMPLATE" / name).read_text()
+            self.assertIn(f"template={name}", js)
+            if name != "idea.yml":
+                self.assertIn("id: report", text)

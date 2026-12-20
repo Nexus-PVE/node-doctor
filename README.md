@@ -126,6 +126,14 @@ command for anything else (PowerShell on Windows). It uses your own SSH keys; No
 commands for you and holds no SSH key. Set the login (`you@192.168.1.20` or an alias from
 `~/.ssh/config`) in Settings › SSH login. The same dialog shows the latest `pi-node status` report.
 
+### Feedback
+
+Press **Feedback** (key `f`) to report a problem or suggest an idea. The app shows a short report
+(versions and check results, addresses masked, no tokens) and opens the project's GitHub issue
+form in your own browser with it filled in. Node Doctor sends nothing by itself and has no
+usage tracking. If the installer fails before the dashboard opens, use the
+[install problem form](https://github.com/Nexus-PVE/node-doctor/issues/new?template=install-problem.yml).
+
 ### Network view
 
 Press **Network** (key `n`) for what your own node sees on the network right now: operations per

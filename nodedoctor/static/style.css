@@ -91,7 +91,7 @@ h1, h2, p, ul, ol, dl { margin: 0; }
 .topbar > * { flex-shrink: 0; }
 #host, #node { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1440px) { #checked { display: none; } }
-@media (max-width: 1150px) { .topbar .sep, #node { display: none; } }
+@media (max-width: 1150px) { .topbar .sep, #node, .keys > span:first-child { display: none; } }
 .brand { color: var(--accent); }
 .sep { color: var(--line); }
 .tag { padding: 0 6px; border: 1px solid currentColor; border-radius: 2px; font-size: 0.86rem; }
@@ -309,6 +309,12 @@ h3.sub { font-size: 0.95rem; color: var(--accent); margin: 14px 0 6px; font-weig
 .netkv { margin-top: 8px; }
 .netkv dd.warn { color: var(--warn); }
 .netkv dd.fail { color: var(--fail); }
+
+/* feedback dialog */
+.fbreport { max-height: 220px; white-space: pre-wrap; }
+.fbactions { margin-top: 10px; flex-wrap: wrap; }
+a.btn:not(.primary) { background: var(--btn); color: var(--text); border-color: var(--line); }
+a.btn:not(.primary):hover { background: var(--btn-hover); }
 
 /* software update */
 .update { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }

@@ -18,7 +18,11 @@ SRC=$(cd "$(dirname "$0")/.." && pwd)
 ENV=/etc/node-doctor/node-doctor.env
 UNITS="node-doctor.service node-doctor-collect.service node-doctor-collect.timer node-doctor-update.service node-doctor-update.path node-doctor-update.timer"
 
-die() { echo "error: $*" >&2; exit 1; }
+die() {
+  echo "error: $*" >&2
+  echo "If this keeps failing, tell us: https://github.com/Nexus-PVE/node-doctor/issues/new?template=install-problem.yml" >&2
+  exit 1
+}
 [ "$(id -u)" = 0 ] || die "run with sudo"
 if [ ! -d /run/systemd/system ] || ! command -v systemctl >/dev/null; then
   die "this installer needs systemd (Debian, Ubuntu, Raspberry Pi OS, Fedora, RHEL, Arch, openSUSE...).

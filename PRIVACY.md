@@ -8,6 +8,7 @@ sign-in and no server of its own.
 
 ## What it reads
 - Your Pi Node's public network ports, at the address you enter: the Horizon API (31401), the peer port (31402) and the history archive (31403).
+- Feedback is never sent by the app. The Feedback window builds a report you can read, and only your own browser posts it to GitHub if you choose to.
 - The public Pi mainnet API (api.mainnet.minepi.com), to compare ledgers.
 - While the Network view is open: the last 60 ledgers and the fee statistics from your node's own Horizon API. Only ledger numbers, close times and transaction and operation counts are used; no accounts, hashes or transaction contents.
 - Only if you turn on "Peer details": the `/info` and `/peers` pages of your node's stellar-core admin port. Peer addresses are counted and then discarded, never stored or shown.
