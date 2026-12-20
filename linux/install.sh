@@ -120,7 +120,7 @@ if [ "$AGENT" = 1 ]; then
   if ! grep -q '^AGENT_TOKEN=..*' "$ENV"; then
     TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
     sed -i "s|^#\{0,1\}AGENT_TOKEN=.*|AGENT_TOKEN=$TOKEN|; s|^#\{0,1\}AGENT_BIND=.*|AGENT_BIND=0.0.0.0|; s|^#AGENT_PORT=|AGENT_PORT=|" "$ENV"
-    echo "Agent token (paste it into the Node Doctor app's 'Agent token' setting; shown once):"
+    echo "Agent token (keep it private: don't paste it into chats, issues or screenshots):"
     echo "  $TOKEN"
   else
     echo "Agent already set up; token unchanged (see AGENT_TOKEN in $ENV)."
@@ -131,15 +131,21 @@ if [ "$AGENT" = 1 ]; then
   elif [ -n "$ALLOW_FROM" ] && command -v firewall-cmd >/dev/null && [ "$(firewall-cmd --state 2>/dev/null)" = running ]; then
     RULE="rule family=$(case $ALLOW_FROM in *:*) echo ipv6;; *) echo ipv4;; esac) source address=$ALLOW_FROM port port=$APORT protocol=tcp accept"
     firewall-cmd -q --permanent --add-rich-rule="$RULE" && firewall-cmd -q --reload && echo "firewalld: allowed $ALLOW_FROM to port $APORT"
+  elif command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
+    echo "ufw is active: allow your Pi Desktop computer with: sudo ufw allow from <PC IP> to any port $APORT proto tcp"
+  elif command -v firewall-cmd >/dev/null && [ "$(firewall-cmd --state 2>/dev/null)" = running ]; then
+    echo "firewalld is running: allow your Pi Desktop computer with:"
+    echo "  sudo firewall-cmd --permanent --add-rich-rule='rule family=ipv4 source address=<PC IP> port port=$APORT protocol=tcp accept' && sudo firewall-cmd --reload"
   else
-    echo "If this machine has a firewall, allow TCP $APORT from your Pi Desktop computer only."
+    echo "No active ufw or firewalld found: port $APORT is reachable from your LAN (nothing to open)."
   fi
   LANIP=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)
   [ -n "$LANIP" ] || LANIP=$(hostname -I 2>/dev/null | awk '{print $1}')
   echo ""
-  echo "In Pi Desktop > Linux Node Doctor > Config, set:"
+  echo "In the Linux Node Doctor app in Pi Desktop, click 'Connect to your Linux node' (or Settings) and enter:"
   echo "  Linux node agent: http://${LANIP:-<this machine IP>}:$APORT"
-  echo "  Agent token:      (the token above; later: sudo grep AGENT_TOKEN $ENV)"
+  echo "  Agent token:      the token (show it again: sudo node-doctor token)"
+  echo "  Node address:     leave empty"
   echo "Tip: reserve ${LANIP:-this IP} for this machine in your router (DHCP reservation) so it never changes."
 fi
 

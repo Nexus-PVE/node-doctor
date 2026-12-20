@@ -312,6 +312,28 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(self.post({"NODE_NAME": "x"}, {"Origin": "http://evil.example"})[0], 403)
         self.assertEqual(self.post({"NODE_HOST": "bad host"})[0], 400)
 
+    def test_history_cleared_only_when_target_changes(self):
+        self.app.check_once()
+        self.assertEqual(len(self.app.store.history()), 1)
+        self.post({"NODE_NAME": "renamed"})
+        self.assertEqual(len(self.app.store.history()), 1, "a name change keeps history")
+        self.post({"NODE_HOST": "10.9.9.9"})
+        self.assertEqual(self.app.store.history(), [], "a new node starts with clean history")
+
+    def test_server_error_answers_500_not_dropped(self):
+        """A failing request must not look like a dead app ("connection lost") in the browser."""
+        with unittest.mock.patch.object(self.app, "status", side_effect=RuntimeError("boom")):
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                urllib.request.urlopen(self.base + "/api/status", timeout=5)
+        self.assertEqual(cm.exception.code, 500)
+        self.assertIn("boom", json.loads(cm.exception.read())["error"])
+
+    def test_agent_protocol_error_is_reported(self):
+        import http.client
+        self.app.cfg.update(agent_url="http://10.0.0.5:18432", remote_token="t")
+        self.app.agent_fetch = unittest.mock.Mock(side_effect=http.client.IncompleteRead(b""))
+        self.assertIn("Can't reach the Linux node agent", self.app._remote()["error"])
+
     def test_settings_survive_restart(self):
         self.post({"NODE_HOST": "10.9.9.9"})
         saved = self.st.load(self.tmp.name)

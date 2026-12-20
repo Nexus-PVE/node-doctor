@@ -6,6 +6,7 @@
 #   node-doctor status                 is it running, which version, where to open it
 #   sudo node-doctor token [--new]     print the agent token, or replace it with a new one
 set -eu
+cd / # the shell's folder may have been deleted (e.g. an old unpacked release)
 ENV=/etc/node-doctor/node-doctor.env
 need_root() { [ "$(id -u)" = 0 ] || { echo "error: run with sudo: sudo node-doctor $1" >&2; exit 1; }; }
 version() { PYTHONPATH=/opt/node-doctor python3 -c 'from nodedoctor.server import VERSION; print(VERSION)' 2>/dev/null || echo unknown; }
@@ -48,6 +49,7 @@ case "${1:-help}" in
       echo "New agent token (the old one no longer works). Paste it into Settings on the other computer:"
     fi
     sed -n 's/^AGENT_TOKEN=//p' "$ENV"
+    echo "(Keep it private: paste it only into the app's Settings, never into chats or screenshots.)" >&2
     ;;
   *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

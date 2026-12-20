@@ -83,14 +83,17 @@ First do [A](#a-linux-node) **with `--agent`** on the node and keep the token.
    works in Terminal: Docker Desktop > Settings > Advanced, choose "System" for the CLI tools and
    allow the default Docker socket, then restart Pi Desktop.
 
-3. **Fill in its Config:**
-   - **Linux node agent:** `http://NODE-IP:18432` (for example `http://192.168.1.20:18432`)
-   - **Agent token:** the token from step A1
-   - **Node address:** leave it as it is; the agent's address is used.
+3. **Open the app and connect it.** It first says "Can't reach your node" (it is not connected
+   yet). Click **Connect to your Linux node** (or **⚙ Settings** in the app's top bar; not Pi
+   Desktop's Config tab) and enter:
+   - **Linux node agent:** `http://NODE-IP:18432` (the installer printed this line for you)
+   - **Agent token:** the token from step A1. Keep it private: paste it only here, never into a
+     chat, issue or screenshot. Leaked? `sudo node-doctor token --new` on the node, then paste again.
+   - **Node address:** leave it empty; the agent's address is used.
 
-   Save, then reinstall the app so the settings apply (Pi Desktop asks for this).
+   Save. Changes apply at once and the old "can't reach" history is cleared.
 
-4. **Open the app.** The top bar should say **via agent**. If it says "can't reach the agent",
+4. **Check.** The top bar should say **via agent** and show the node's host name. If it says "can't reach the agent",
    check the IP (did it change?), the firewall rule from step 1 and the token.
 
 ## C. Pi Desktop only

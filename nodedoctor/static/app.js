@@ -49,7 +49,7 @@ function beat() {
   l.classList.remove("beat"); void l.offsetWidth; l.classList.add("beat");
 }
 function tick() {
-  if (loading || $("live").dataset.state === "lost") return;
+  if (loading || ["lost", "busy"].includes($("live").dataset.state)) return;
   const left = Math.round(nextCheck - (Date.now() / 1000 + skew));
   setLive("ok", left > 0 ? `live · next check in ${left}s` : "live · checking...");
 }
@@ -298,27 +298,59 @@ function renderChart(samples) {
   box.setAttribute("aria-label", `Sync lag over the last 24 hours. Now ${pts[pts.length - 1].lag}, peak ${Math.max(...pts.map((p) => p.lag))} ledgers behind.`);
 }
 
-let lastHistory = [], lastChecked = 0;
+let lastHistory = [], lastChecked = 0, misses = 0;
+// One slow or dropped poll (laptop sleep, app window hidden, container restart) is normal;
+// only call it "lost" after two in a row, and always say why.
+async function getJSON(url) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}));
+      throw new Error(`the app answered ${r.status}${body.error ? ": " + body.error : ""}`);
+    }
+    return await r.json();
+  } catch (e) {
+    if (e.name === "AbortError") throw new Error("the app took over 15 s to answer");
+    if (e instanceof TypeError) throw new Error("the app is not answering (stopped, restarting, or the computer slept)");
+    throw e;
+  } finally {
+    clearTimeout(t);
+  }
+}
 async function load() {
   loading = true;
+  let s, h;
   try {
-    const ok = (r) => { if (!r.ok) throw new Error(r.status); return r.json(); };
-    const [s, h] = await Promise.all([fetch("api/status").then(ok), fetch("api/history").then(ok)]);
+    [s, h] = await Promise.all([getJSON("api/status"), getJSON("api/history")]);
+  } catch (e) {
+    loading = false;
+    misses += 1;
+    const at = lastChecked ? new Date(lastChecked * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    const age = at ? ` The panels show the result from ${at}.` : "";
+    if (misses >= 2) setLive("lost", at ? `connection lost · showing ${at} · retrying` : "connection lost · retrying");
+    else setLive("busy", "slow answer · retrying");
+    $("live").title = `Can't read the dashboard data: ${e.message}.${age}`;
+    return;
+  }
+  misses = 0;
+  $("live").title = "";
+  try {
     renderStatus(s);
     lastHistory = h.samples;
     renderHistory(lastHistory);
-    if (s.report.checked_at !== lastChecked) {
-      if (lastChecked) document.querySelectorAll(".panel").forEach((p) => { p.classList.remove("flash"); void p.offsetWidth; p.classList.add("flash"); });
-      lastChecked = s.report.checked_at;
-    }
-    loading = false;
-    if ($("live").dataset.state === "lost") setLive("ok", "live");
-    beat();
-    tick();
   } catch (e) {
-    loading = false;
-    setLive("lost", "connection lost · retrying");
+    console.error(e);   // a display bug, not a lost connection
   }
+  if (s.report.checked_at !== lastChecked) {
+    if (lastChecked) document.querySelectorAll(".panel").forEach((p) => { p.classList.remove("flash"); void p.offsetWidth; p.classList.add("flash"); });
+    lastChecked = s.report.checked_at;
+  }
+  loading = false;
+  if (["lost", "busy"].includes($("live").dataset.state)) setLive("ok", "live");
+  beat();
+  tick();
 }
 
 async function recheck() {
