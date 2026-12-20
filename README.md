@@ -61,6 +61,26 @@ Install Node Doctor from SoloHost in Pi Desktop. SoloHost runs it in a sealed co
 (no host folders, devices or Docker socket), so the system and container panels say
 "not available" unless you point it at an agent.
 
+## Settings
+
+Press **Settings** (or `s`) in the dashboard to set the node's name and address, the agent address
+and token (Pi Desktop), the container name, how often to check, whether incoming connections are
+expected (choose "Not expected" behind CGNAT or without port forwarding), the disk warning level and
+an alert link. They are saved in the app's data folder and override the env file / SoloHost Config.
+
+**If the node's LAN IP changes:** the native dashboard and the agent use `127.0.0.1` and all
+interfaces, so they keep working. Only the Pi Desktop side stores the node's address: update it in
+Settings, or better, reserve the IP for the node in your router (DHCP reservation). With an agent
+set, you only enter one address: the node address defaults to the agent's.
+
+## Supported Linux
+
+Any systemd distro with Python 3.8+ (the installer installs Python if it is missing, using apt, dnf,
+yum, pacman or zypper): Debian 11+, Ubuntu 20.04+, Raspberry Pi OS, Fedora, RHEL/Rocky/Alma 9,
+Arch, openSUSE. Docker from the distro, Docker's own repo or the Ubuntu snap. Firewall facts and
+`--allow-from` understand ufw and firewalld. Not supported natively: non-systemd systems such as
+Unraid and Alpine; use the Docker image there.
+
 ## What it checks
 
 | Check | Source | Notes |

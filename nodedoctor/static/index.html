@@ -20,6 +20,10 @@
     <i class="dot" aria-hidden="true"></i><span id="live-text">connecting...</span>
   </span>
   <span id="checked" class="dim"></span>
+  <button id="open-settings" type="button" title="Settings (s)" aria-haspopup="dialog">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+    Settings
+  </button>
   <button id="recheck" type="button" class="primary" title="Check the node now (r)">
     <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v5h-5" /></svg>
     <span id="recheck-text">Check now</span>
@@ -88,11 +92,67 @@
 </main>
 
 <footer class="keys">
-  <span class="dim small"><kbd>r</kbd> check now</span>
+  <span class="dim small"><kbd>r</kbd> check now &nbsp;<kbd>s</kbd> settings</span>
   <button id="diagnose" type="button"><kbd>d</kbd> Ask doctor</button>
   <span class="grow"></span>
   <span class="dim small">Read-only. Never asks for your seed phrase, passphrase or wallet keys.</span>
 </footer>
+<dialog id="settings" aria-labelledby="settings-title">
+  <form id="settings-form" method="dialog" novalidate>
+    <h2 id="settings-title">Settings</h2>
+    <p class="dim small">Tell Node Doctor about your Linux node. Saved on this machine only.</p>
+    <div class="fields">
+      <label for="f-NODE_NAME">Node name</label>
+      <input id="f-NODE_NAME" name="NODE_NAME" maxlength="40" autocomplete="off" placeholder="my-pi-node" aria-describedby="h-NODE_NAME">
+      <p class="help" id="h-NODE_NAME">Shown in the top bar. Handy if you run more than one node.</p>
+
+      <label for="f-NODE_HOST">Node address</label>
+      <input id="f-NODE_HOST" name="NODE_HOST" autocomplete="off" spellcheck="false" placeholder="192.168.1.20" aria-describedby="h-NODE_HOST">
+      <p class="help" id="h-NODE_HOST">IP or host name of the machine running the node. 127.0.0.1 if it is this machine.
+        <span class="only-remote only-container">Leave empty to use the agent's address.</span></p>
+
+      <label for="f-AGENT_URL" class="only-remote only-container">Linux node agent</label>
+      <input id="f-AGENT_URL" name="AGENT_URL" class="only-remote only-container" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:18432" aria-describedby="h-AGENT_URL">
+      <p class="help only-remote only-container" id="h-AGENT_URL">Printed by the installer on the node (install.sh --agent). Adds container, disk, memory and clock panels.</p>
+
+      <label for="f-REMOTE_AGENT_TOKEN" class="only-remote only-container">Agent token</label>
+      <input id="f-REMOTE_AGENT_TOKEN" name="REMOTE_AGENT_TOKEN" type="password" class="only-remote only-container" autocomplete="off" aria-describedby="h-REMOTE_AGENT_TOKEN">
+      <p class="help only-remote only-container" id="h-REMOTE_AGENT_TOKEN"></p>
+
+      <label for="f-CONTAINER_NAME" class="only-native">Node container</label>
+      <input id="f-CONTAINER_NAME" name="CONTAINER_NAME" class="only-native" autocomplete="off" spellcheck="false" placeholder="auto-detect" aria-describedby="h-CONTAINER_NAME">
+      <p class="help only-native" id="h-CONTAINER_NAME">Docker container name, e.g. mainnet. Empty = find the pi-node container automatically.</p>
+
+      <label for="f-CHECK_INTERVAL">Check every</label>
+      <select id="f-CHECK_INTERVAL" name="CHECK_INTERVAL">
+        <option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option>
+      </select>
+      <p class="help"></p>
+
+      <label for="f-EXPECT_INBOUND">Incoming connections</label>
+      <select id="f-EXPECT_INBOUND" name="EXPECT_INBOUND" aria-describedby="h-EXPECT_INBOUND">
+        <option value="on">Expected (ports 31400-31409 forwarded)</option>
+        <option value="off">Not expected (no port forwarding / CGNAT)</option>
+      </select>
+      <p class="help" id="h-EXPECT_INBOUND">If your internet provider does not allow incoming connections, choose "Not expected" to stop that warning.</p>
+
+      <label for="f-DISK_WARN">Disk warning at</label>
+      <select id="f-DISK_WARN" name="DISK_WARN">
+        <option value="75">75% used</option><option value="80">80% used</option><option value="85">85% used</option><option value="90">90% used</option>
+      </select>
+      <p class="help"></p>
+
+      <label for="f-ALERT_WEBHOOK_URL">Alert link</label>
+      <input id="f-ALERT_WEBHOOK_URL" name="ALERT_WEBHOOK_URL" type="password" autocomplete="off" aria-describedby="h-ALERT_WEBHOOK_URL">
+      <p class="help" id="h-ALERT_WEBHOOK_URL"></p>
+    </div>
+    <p id="settings-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="settings-cancel">Cancel</button>
+      <button type="submit" id="settings-save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
 <script src="app.js"></script>
 </body>
 </html>

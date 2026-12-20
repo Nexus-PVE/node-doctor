@@ -10,6 +10,8 @@ Group=node-doctor
 EnvironmentFile=/etc/node-doctor/node-doctor.env
 Environment=DATA_DIR=/var/lib/node-doctor/data FACTS_FILE=/var/lib/node-doctor/facts/facts.json HOST_STATS=on
 WorkingDirectory=/opt/node-doctor
+# /snap/bin: Docker installed as a snap on Ubuntu
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
 ExecStart=/usr/bin/python3 -m nodedoctor.server
 Restart=on-failure
 RestartSec=5

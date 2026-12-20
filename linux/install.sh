@@ -18,7 +18,21 @@ UNITS="node-doctor.service node-doctor-collect.service node-doctor-collect.timer
 
 die() { echo "error: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run with sudo"
-command -v systemctl >/dev/null || die "systemd is required"
+if [ ! -d /run/systemd/system ] || ! command -v systemctl >/dev/null; then
+  die "this installer needs systemd (Debian, Ubuntu, Raspberry Pi OS, Fedora, RHEL, Arch, openSUSE...).
+For Unraid, Alpine or other non-systemd systems, run the Docker image instead (see README)."
+fi
+
+# Install a package with whatever package manager this distro uses.
+pkg_install() {
+  if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@"
+  elif command -v dnf >/dev/null; then dnf install -y -q "$@"
+  elif command -v yum >/dev/null; then yum install -y -q "$@"
+  elif command -v pacman >/dev/null; then pacman -Sy --noconfirm --needed "$@"
+  elif command -v zypper >/dev/null; then zypper --non-interactive install "$@"
+  else return 1
+  fi
+}
 
 AGENT=0; ALLOW_FROM=""; UNINSTALL=0
 while [ $# -gt 0 ]; do
@@ -30,10 +44,6 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-if [ -n "$ALLOW_FROM" ]; then
-  python3 -c 'import ipaddress, sys; ipaddress.ip_address(sys.argv[1])' "$ALLOW_FROM" 2>/dev/null \
-    || die "--allow-from must be a single IP address, e.g. 192.168.1.30"
-fi
 
 if [ "$UNINSTALL" = 1 ]; then
   systemctl disable --now node-doctor.service node-doctor-collect.timer 2>/dev/null || true
@@ -45,11 +55,21 @@ if [ "$UNINSTALL" = 1 ]; then
   exit 0
 fi
 
-python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || die "Python 3.10 or newer is required"
+if ! command -v python3 >/dev/null; then
+  echo "Installing python3 (needed to run Node Doctor)..."
+  if command -v pacman >/dev/null; then pkg_install python; else pkg_install python3; fi \
+    || die "please install Python 3.8 or newer, then run this again"
+fi
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))' || die "Python 3.8 or newer is required (found $(python3 -V 2>&1))"
+if [ -n "$ALLOW_FROM" ]; then
+  python3 -c 'import ipaddress, sys; ipaddress.ip_address(sys.argv[1])' "$ALLOW_FROM" 2>/dev/null \
+    || die "--allow-from must be a single IP address, e.g. 192.168.1.30"
+fi
 command -v docker >/dev/null || echo "warning: docker not found; container facts will show as unavailable"
 
+NOLOGIN=$(command -v nologin || echo /bin/false)
 id node-doctor >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent \
-  --shell /usr/sbin/nologin node-doctor
+  --shell "$NOLOGIN" --user-group node-doctor
 
 install -d -m 0755 /opt/node-doctor
 rm -rf /opt/node-doctor/nodedoctor
@@ -96,14 +116,27 @@ if [ "$AGENT" = 1 ]; then
   APORT=$(sed -n 's/^AGENT_PORT=//p' "$ENV"); APORT=${APORT:-18432}
   if [ -n "$ALLOW_FROM" ] && command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
     ufw allow from "$ALLOW_FROM" to any port "$APORT" proto tcp >/dev/null && echo "ufw: allowed $ALLOW_FROM to port $APORT"
+  elif [ -n "$ALLOW_FROM" ] && command -v firewall-cmd >/dev/null && [ "$(firewall-cmd --state 2>/dev/null)" = running ]; then
+    RULE="rule family=$(case $ALLOW_FROM in *:*) echo ipv6;; *) echo ipv4;; esac) source address=$ALLOW_FROM port port=$APORT protocol=tcp accept"
+    firewall-cmd -q --permanent --add-rich-rule="$RULE" && firewall-cmd -q --reload && echo "firewalld: allowed $ALLOW_FROM to port $APORT"
   else
     echo "If this machine has a firewall, allow TCP $APORT from your Pi Desktop computer only."
   fi
-  LANIP=$(hostname -I 2>/dev/null | awk '{print $1}')
-  echo "In Pi Desktop > Node Doctor > Config set: Node address = ${LANIP:-<this machine IP>}, Linux node agent = http://${LANIP:-<this machine IP>}:$APORT, Agent token = (above)"
+  LANIP=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)
+  [ -n "$LANIP" ] || LANIP=$(hostname -I 2>/dev/null | awk '{print $1}')
+  echo ""
+  echo "In Pi Desktop > Linux Node Doctor > Config, set:"
+  echo "  Linux node agent: http://${LANIP:-<this machine IP>}:$APORT"
+  echo "  Agent token:      (the token above; later: sudo grep AGENT_TOKEN $ENV)"
+  echo "Tip: reserve ${LANIP:-this IP} for this machine in your router (DHCP reservation) so it never changes."
 fi
 
-for u in $UNITS; do install -m 0644 "$SRC/linux/$u" "/etc/systemd/system/$u"; done
+PY=$(command -v python3)
+install -d -m 0755 /etc/systemd/system
+for u in $UNITS; do
+  sed "s|/usr/bin/python3|$PY|" "$SRC/linux/$u" > "/etc/systemd/system/$u"
+  chmod 0644 "/etc/systemd/system/$u"
+done
 systemctl daemon-reload
 systemctl enable --now node-doctor-collect.timer
 systemctl start node-doctor-collect.service || echo "warning: helper failed once; see journalctl -u node-doctor-collect"

@@ -81,7 +81,7 @@ def load_facts(path: str, now: float | None = None) -> dict | None:
     return data
 
 
-def system_checks(facts: dict | None) -> list[Check]:
+def system_checks(facts: dict | None, disk_warn: float = DISK_WARN, expect_inbound: bool = True) -> list[Check]:
     """Container, disk and clock checks from the helper's facts. Empty in container mode."""
     if facts is None:
         return []
@@ -115,6 +115,9 @@ def system_checks(facts: dict | None) -> list[Check]:
         if pin + pout == 0:
             out.append(Check("peers", "Peer connections", WARN,
                              "No peer connections. The node cannot talk to the network.", 0))
+        elif pin == 0 and not expect_inbound:
+            out.append(Check("peers", "Peer connections", OK,
+                             f"{pout} outgoing. Incoming not expected (set in Settings).", pout))
         elif pin == 0:
             out.append(Check("peers", "Peer connections", WARN,
                              f"{pout} outgoing, no incoming. Other nodes can't reach you: forward TCP "
@@ -126,7 +129,7 @@ def system_checks(facts: dict | None) -> list[Check]:
     if disks:
         worst = max(disks, key=lambda d: d.get("used_pct", 0))
         pct = worst.get("used_pct", 0)
-        st = FAIL if pct >= DISK_FAIL else WARN if pct >= DISK_WARN else OK
+        st = FAIL if pct >= max(DISK_FAIL, disk_warn + 1) else WARN if pct >= disk_warn else OK
         free_gb = worst.get("free", 0) / 1e9
         out.append(Check("disk", "Disk space", st,
                          f"{pct:.0f}% used on {worst.get('path')}, {free_gb:,.0f} GB free.", pct))

@@ -50,10 +50,11 @@ function tick() {
 function renderStatus(s) {
   const r = s.report;
   lastFacts = s.facts;
+  mode = s.mode;
   $("version").textContent = `v${s.version}`;
   $("demo").hidden = !s.demo;
   const h = s.host || {};
-  $("host").textContent = `host ${h.hostname || (s.mode === "container" ? "pi desktop" : "--")}`;
+  $("host").textContent = s.node_name ? s.node_name : `host ${h.hostname || (s.mode === "container" ? "pi desktop" : "--")}`;
   $("node").textContent = `node ${r.node || "--"}`;
   nextCheck = r.checked_at + s.interval;
   skew = (s.now || Date.now() / 1000) - Date.now() / 1000;
@@ -331,10 +332,72 @@ async function diagnose() {
   } finally { b.disabled = false; }
 }
 
+let mode = "container";
+const SECRET_HELP = {
+  REMOTE_AGENT_TOKEN: ["A token is saved. Leave empty to keep it; type - to remove it.", "Paste the token the installer printed."],
+  ALERT_WEBHOOK_URL: ["A link is saved. Leave empty to keep it; type - to remove it.",
+    "Optional. An https link from ntfy.sh, a Discord webhook or a Slack webhook for down/recovered messages."],
+};
+
+async function openSettings() {
+  const dlg = $("settings");
+  $("settings-error").textContent = "";
+  try {
+    const v = await fetch("api/settings").then((r) => r.json());
+    dlg.dataset.mode = mode;
+    for (const el of $("settings-form").elements) {
+      if (!el.name) continue;
+      el.removeAttribute("aria-invalid");
+      if (el.type === "password") {
+        el.value = "";
+        const [isSet, notSet] = SECRET_HELP[el.name];
+        $(`h-${el.name}`).textContent = v[`${el.name}_set`] ? isSet : notSet;
+      } else if (v[el.name] !== undefined) {
+        el.value = v[el.name];
+      }
+    }
+    if ($("f-DISK_WARN").selectedIndex < 0) $("f-DISK_WARN").value = "85";
+    dlg.showModal();
+    $("f-NODE_NAME").focus();
+  } catch (e) {
+    setLive("lost", "could not load settings");
+  }
+}
+
+async function saveSettings(ev) {
+  ev.preventDefault();
+  const body = {};
+  for (const el of $("settings-form").elements) {
+    if (el.name && getComputedStyle(el).display !== "none") body[el.name] = el.value;
+  }
+  const btn = $("settings-save");
+  btn.disabled = true;
+  $("settings-error").textContent = "";
+  try {
+    const r = await fetch("api/settings", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Node-Doctor": "settings" }, body: JSON.stringify(body),
+    });
+    const d = await r.json();
+    if (!r.ok) {
+      $("settings-error").textContent = d.error || "Could not save.";
+      return;
+    }
+    $("settings").close();
+    await recheck();
+  } catch (e) {
+    $("settings-error").textContent = "Could not save. Is Node Doctor still running?";
+  } finally { btn.disabled = false; }
+}
+
+$("open-settings").addEventListener("click", openSettings);
+$("settings-cancel").addEventListener("click", () => $("settings").close());
+$("settings-form").addEventListener("submit", saveSettings);
 $("recheck").addEventListener("click", recheck);
 $("diagnose").addEventListener("click", diagnose);
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  if ($("settings").open) return;
+  if (e.key === "s") { e.preventDefault(); openSettings(); }
   if (e.key === "r") recheck();
   if (e.key === "d") diagnose();
 });

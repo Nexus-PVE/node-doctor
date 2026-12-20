@@ -21,9 +21,9 @@ import shutil
 import subprocess
 import tempfile
 import time
-from typing import Callable
+from typing import Callable, List
 
-Runner = Callable[[list[str]], str]
+Runner = Callable[[List[str]], str]
 
 PORT_RANGE = (31400, 31409)
 ERROR_RE = re.compile(r"\b(error|fatal|panic)\b", re.IGNORECASE)
@@ -159,14 +159,38 @@ def disk_facts(paths: list[str], statvfs=os.statvfs) -> list[dict]:
 def clock_facts(runner: Runner) -> dict:
     try:
         out = runner(["timedatectl", "show", "-p", "NTPSynchronized", "-p", "NTP"])
+        kv = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+        if "NTPSynchronized" in kv:
+            return {"synced": kv.get("NTPSynchronized") == "yes", "ntp": kv.get("NTP") == "yes"}
+    except OSError:
+        pass
+    try:  # older systemd: no "show" properties, parse the status text
+        out = runner(["timedatectl", "status"])
     except OSError:
         return {"synced": None}
-    kv = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
-    return {"synced": kv.get("NTPSynchronized") == "yes", "ntp": kv.get("NTP") == "yes"}
+    m = re.search(r"(?:System clock synchronized|NTP synchronized):\s*(yes|no)", out)
+    return {"synced": None if not m else m.group(1) == "yes"}
+
+
+def firewalld_facts(runner: Runner) -> dict:
+    try:
+        state = runner(["firewall-cmd", "--state"]).strip()
+    except OSError:
+        return {"tool": "firewalld", "active": False}
+    if state != "running":
+        return {"tool": "firewalld", "active": False}
+    try:
+        ports = runner(["firewall-cmd", "--list-ports"]).split()
+    except OSError:
+        return {"tool": "firewalld", "active": True, "node_ports_allowed": None}
+    ok = "31400-31409/tcp" in ports or all(f"{p}/tcp" in ports for p in (31401, 31402, 31403))
+    return {"tool": "firewalld", "active": True, "node_ports_allowed": ok}
 
 
 def firewall_facts(runner: Runner) -> dict:
-    """Only ufw is understood. Anything else is reported as not checked."""
+    """ufw (Debian/Ubuntu) and firewalld (Fedora/RHEL/openSUSE) are understood."""
+    if shutil.which("firewall-cmd") and not shutil.which("ufw"):
+        return firewalld_facts(runner)
     if not shutil.which("ufw"):
         return {"tool": None}
     try:
@@ -204,7 +228,16 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Node Doctor read-only system helper")
     ap.add_argument("--out", default="/var/lib/node-doctor/facts.json")
     ap.add_argument("--container", default=os.environ.get("CONTAINER_NAME", ""))
+    ap.add_argument("--settings", default="/var/lib/node-doctor/data/settings.json",
+                    help="the dashboard's saved settings; CONTAINER_NAME there wins")
     a = ap.parse_args()
+    try:
+        with open(a.settings) as f:
+            name = str(json.load(f).get("CONTAINER_NAME", "")).strip()
+        if name and re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", name):
+            a.container = name
+    except (OSError, ValueError, AttributeError):
+        pass
     write_atomic(a.out, collect(container=a.container))
 
 

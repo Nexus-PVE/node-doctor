@@ -248,3 +248,83 @@ import unittest.mock  # noqa: E402
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SettingsTest(unittest.TestCase):
+    def setUp(self):
+        from nodedoctor import settings as st
+        self.st = st
+        self.tmp = tempfile.TemporaryDirectory()
+        cfg = server.load_config({"NODE_HOST": "node", "DATA_DIR": self.tmp.name, "PUBLIC_HORIZON_URL": "https://public"})
+        cfg.update(port_scan=False, timeout=1)
+        self.app = server.App(cfg, Store(str(Path(self.tmp.name) / "s.db")), fake_fetch(), up)
+        self.srv = server.ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.app))
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.tmp.cleanup()
+
+    def post(self, body, headers=None):
+        h = {"Content-Type": "application/json", "X-Node-Doctor": "settings"}
+        h.update(headers or {})
+        req = urllib.request.Request(self.base + "/api/settings", data=json.dumps(body).encode(), headers=h, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_validation(self):
+        v = self.st.validate
+        self.assertEqual(v({"NODE_HOST": " 192.168.1.20 "}, {})["NODE_HOST"], "192.168.1.20")
+        for bad in ({"NODE_HOST": "a b"}, {"AGENT_URL": "ftp://x"}, {"AGENT_URL": "http://x/path"},
+                    {"ALERT_WEBHOOK_URL": "http://x"}, {"CHECK_INTERVAL": "5"}, {"DISK_WARN": "99"},
+                    {"CONTAINER_NAME": "a;rm -rf"}, {"NODE_NAME": "x" * 41}):
+            with self.assertRaises(ValueError, msg=bad):
+                v(bad, {})
+
+    def test_secret_kept_when_empty_and_cleared_with_dash(self):
+        v = self.st.validate
+        old = {"REMOTE_AGENT_TOKEN": "abc"}
+        self.assertEqual(v({"REMOTE_AGENT_TOKEN": ""}, old)["REMOTE_AGENT_TOKEN"], "abc")
+        self.assertNotIn("REMOTE_AGENT_TOKEN", v({"REMOTE_AGENT_TOKEN": "-"}, old))
+
+    def test_save_applies_live_and_hides_secrets(self):
+        code, view = self.post({"NODE_NAME": "Pi Linux", "NODE_HOST": "10.1.2.3", "CHECK_INTERVAL": "300",
+                                "ALERT_WEBHOOK_URL": "https://ntfy.sh/x", "DISK_WARN": "80"})
+        self.assertEqual(code, 200)
+        self.assertEqual(self.app.cfg["peer_host"], "10.1.2.3")
+        self.assertEqual(self.app.cfg["horizon_url"], "http://10.1.2.3:31401")
+        self.assertEqual(self.app.cfg["interval"], 300)
+        self.assertEqual(self.app.cfg["disk_warn"], 80.0)
+        self.assertTrue(view["ALERT_WEBHOOK_URL_set"])
+        self.assertNotIn("ntfy.sh", json.dumps(view))
+        saved = Path(self.tmp.name, "settings.json")
+        self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+        with urllib.request.urlopen(self.base + "/api/settings", timeout=5) as r:
+            self.assertNotIn("ntfy.sh", r.read().decode())
+
+    def test_cross_site_requests_refused(self):
+        self.assertEqual(self.post({"NODE_NAME": "x"}, {"X-Node-Doctor": ""})[0], 403)
+        self.assertEqual(self.post({"NODE_NAME": "x"}, {"Content-Type": "text/plain"})[0], 403)
+        self.assertEqual(self.post({"NODE_NAME": "x"}, {"Origin": "http://evil.example"})[0], 403)
+        self.assertEqual(self.post({"NODE_HOST": "bad host"})[0], 400)
+
+    def test_settings_survive_restart(self):
+        self.post({"NODE_HOST": "10.9.9.9"})
+        saved = self.st.load(self.tmp.name)
+        cfg = server.load_config({"NODE_HOST": "node", **saved})
+        self.assertEqual(cfg["peer_host"], "10.9.9.9")
+
+    def test_agent_url_gives_node_host(self):
+        cfg = server.load_config({"AGENT_URL": "http://192.168.7.8:18432"})
+        self.assertEqual(cfg["peer_host"], "192.168.7.8")
+        cfg = server.load_config({"AGENT_URL": "http://192.168.7.8:18432", "NODE_HOST": "10.0.0.1"})
+        self.assertEqual(cfg["peer_host"], "10.0.0.1")
+
+    def test_inbound_not_expected(self):
+        f = facts(container={"name": "m", "state": "running", "peers_in": 0, "peers_out": 7})
+        c = {x.id: x for x in system.system_checks(f, expect_inbound=False)}
+        self.assertEqual(c["peers"].status, "ok")

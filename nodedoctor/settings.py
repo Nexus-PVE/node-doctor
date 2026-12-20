@@ -1,0 +1,157 @@
+"""Settings the user can change from the dashboard's Settings dialog.
+
+They are saved in DATA_DIR/settings.json (0600) and laid over the environment
+variables, so the env file or SoloHost Config stays the default and the dialog wins.
+Secrets (agent token, alert link) are never sent back to the browser: the dialog
+only learns whether one is set, and leaving the field empty keeps it.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+import re
+from typing import Any, Dict
+from urllib.parse import urlparse
+
+SECRET = {"REMOTE_AGENT_TOKEN", "ALERT_WEBHOOK_URL"}
+HOST_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+
+
+def _host(v: str) -> str:
+    v = v.strip()
+    if not v:
+        return ""
+    try:
+        ipaddress.ip_address(v)
+        return v
+    except ValueError:
+        pass
+    if not HOST_RE.match(v):
+        raise ValueError("Node address must be an IP address or a host name, e.g. 192.168.1.20")
+    return v
+
+
+def _http_url(v: str) -> str:
+    v = v.strip().rstrip("/")
+    if not v:
+        return ""
+    u = urlparse(v)
+    if u.scheme not in ("http", "https") or not u.hostname or u.path not in ("", "/") or u.query or u.username:
+        raise ValueError("Agent address must look like http://192.168.1.20:18432")
+    return v
+
+
+def _alert(v: str) -> str:
+    v = v.strip()
+    if v and not v.startswith("https://"):
+        raise ValueError("Alert link must start with https://")
+    return v
+
+
+def _label(v: str) -> str:
+    v = " ".join(v.split())
+    if len(v) > 40 or any(ord(c) < 32 for c in v):
+        raise ValueError("Node name: up to 40 characters")
+    return v
+
+
+def _container(v: str) -> str:
+    v = v.strip()
+    if v and not NAME_RE.match(v):
+        raise ValueError("Container name: letters, digits, dot, dash or underscore")
+    return v
+
+
+def _choice(*opts: str):
+    def check(v: str) -> str:
+        v = str(v).strip()
+        if v not in opts:
+            raise ValueError(f"Choose one of: {', '.join(opts)}")
+        return v
+    return check
+
+
+def _int_range(lo: int, hi: int, what: str):
+    def check(v: Any) -> str:
+        try:
+            n = int(str(v).strip())
+        except ValueError:
+            raise ValueError(f"{what} must be a number") from None
+        if not lo <= n <= hi:
+            raise ValueError(f"{what} must be between {lo} and {hi}")
+        return str(n)
+    return check
+
+
+# env name -> validator. Order is the dialog's order.
+FIELDS = {
+    "NODE_NAME": _label,
+    "NODE_HOST": _host,
+    "AGENT_URL": _http_url,
+    "REMOTE_AGENT_TOKEN": lambda v: v.strip()[:200],
+    "CONTAINER_NAME": _container,
+    "CHECK_INTERVAL": _choice("30", "60", "300"),
+    "EXPECT_INBOUND": _choice("on", "off"),
+    "DISK_WARN": _int_range(50, 98, "Disk warning"),
+    "ALERT_WEBHOOK_URL": _alert,
+}
+
+
+def path(data_dir: str) -> str:
+    return os.path.join(data_dir, "settings.json")
+
+
+def load(data_dir: str) -> Dict[str, str]:
+    try:
+        with open(path(data_dir)) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: str(v) for k, v in data.items() if k in FIELDS} if isinstance(data, dict) else {}
+
+
+def validate(new: Dict[str, Any], old: Dict[str, str]) -> Dict[str, str]:
+    """Checked copy of the submitted settings. Raises ValueError with a message for the user."""
+    if not isinstance(new, dict):
+        raise ValueError("Bad request")
+    out = dict(old)
+    for key, check in FIELDS.items():
+        if key not in new:
+            continue
+        val = new[key]
+        if key in SECRET and (val is None or val == ""):
+            continue  # empty secret field = keep the saved one
+        if key in SECRET and val == "-":
+            out.pop(key, None)  # "-" clears it
+            continue
+        out[key] = check("" if val is None else str(val))
+    return {k: v for k, v in out.items() if v != "" or k in SECRET}
+
+
+def save(data_dir: str, values: Dict[str, str]) -> None:
+    p = path(data_dir)
+    tmp = p + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(values, f, indent=1)
+    os.replace(tmp, p)
+
+
+def public_view(values: Dict[str, str], cfg: dict) -> dict:
+    """What the dialog shows: current values (from settings or env) with secrets masked."""
+    cur = {
+        "NODE_NAME": cfg.get("node_name", ""),
+        "NODE_HOST": cfg.get("node_host", ""),
+        "AGENT_URL": cfg.get("agent_url", ""),
+        "CONTAINER_NAME": cfg.get("container_name", ""),
+        "CHECK_INTERVAL": str(cfg.get("interval", 60)),
+        "EXPECT_INBOUND": "on" if cfg.get("expect_inbound", True) else "off",
+        "DISK_WARN": str(int(cfg.get("disk_warn", 85))),
+    }
+    cur.update({k: v for k, v in values.items() if k not in SECRET})
+    cur["REMOTE_AGENT_TOKEN_set"] = bool(cfg.get("remote_token"))
+    cur["ALERT_WEBHOOK_URL_set"] = bool(cfg.get("alert_url"))
+    return cur
