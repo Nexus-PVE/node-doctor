@@ -30,7 +30,8 @@ Where does your Pi Node run?
 - **In Pi Desktop on Windows or Mac:** you probably don't need this app; Pi Desktop's own
   Troubleshooting page covers that node.
 
-Updating later: **Settings › Software update › Update now** on the Linux dashboard, or switch on
+Updating later: **Settings › Software update › Check for updates**, then **Update now** (on the
+Linux dashboard, or from the Pi Desktop app, which updates the Linux node for you), or switch on
 **Automatic updates** (off by default; checks once a day), or run `sudo node-doctor update`. The
 top bar shows an amber **update** tag when a newer version is published. The top bar of the
 dashboard always says which copy you are looking at: **on this node**, **via agent** (Pi Desktop

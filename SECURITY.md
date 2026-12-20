@@ -29,8 +29,19 @@ Only the latest release gets fixes.
   as `sudo node-doctor update`. Automatic updates are off by default because they trust whoever
   controls the repository with root on your node. The request file is deleted, never read or
   followed; status is written to a root-owned folder.
+- Updates in the container copy (Pi Desktop / Docker, 0.3.3+): only when you press Update now,
+  the app downloads the project's GitHub main branch over HTTPS, unpacks only plain files under
+  `nodedoctor/` into its own data volume, accepts them only if their version is newer, and
+  restarts into them. It runs as the same unprivileged user inside the same container limits;
+  nothing on your computer outside the container changes. If the new code does not start, the
+  image's own version runs instead. There is no automatic mode for this copy. Like any update, it
+  trusts whoever controls the repository. Removing the app's data volume returns it to the image.
 - Terminal: the dashboard only shows an `ssh` command and an `ssh://` link for your own terminal.
   It has no shell, holds no SSH key and runs no commands. The SSH login setting rejects options and
   spaces, so a saved value can't smuggle `-o` flags into the command.
-- Agent: separate listener serving one path, bearer token of at least 24 characters, compared in
-  constant time. Plain HTTP on the LAN: keep it firewalled to your own PC.
+- Agent: separate listener with two paths, bearer token of at least 24 characters, compared in
+  constant time. `GET /api/agent/facts` is read-only. `POST /api/agent/update` (0.3.3+) leaves the
+  same empty request file as Update now, so the Pi Desktop app can update the node. It takes no
+  version, URL or command: the root service installs only a newer release from the project's
+  GitHub main branch. So the token can read facts and trigger that update, nothing else. Plain
+  HTTP on the LAN: keep it firewalled to your own PC and keep the token private.
