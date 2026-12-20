@@ -239,7 +239,7 @@ that test; if yours fails, please tell us with the install problem form.
 | --- | --- | --- |
 | `NODE_HOST` | `127.0.0.1` native, `host.docker.internal` in Docker | Where the node's ports answer |
 | `BIND`, `PORT` | `127.0.0.1`, `18431` native | Dashboard listen address |
-| `CHECK_INTERVAL` | `60` | Seconds between checks (minimum 15) |
+| `CHECK_INTERVAL` | `60` | Seconds between checks: 1, 30, 60 or 300 in Settings. At 1 s the public Pi API is still asked at most every 10 s and history keeps one sample per 15 s (plus every change of health) |
 | `CONTAINER_NAME` | auto | Node container if auto-detect (image contains `pi-node`) is wrong |
 | `AGENT_BIND`, `AGENT_PORT`, `AGENT_TOKEN` | off | Agent endpoint on the Linux node |
 | `AGENT_URL`, `REMOTE_AGENT_TOKEN` | off | Read facts from an agent (Pi Desktop side) |

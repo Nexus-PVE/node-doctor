@@ -60,7 +60,34 @@ def host_stats(proc: str = "/proc") -> dict:
         stats["hostname"] = os.uname().nodename
     except OSError:
         pass
+    if not os.path.exists("/.dockerenv"):   # inside a container these describe the image, not the machine
+        stats.update(os_info())
     return stats
+
+
+def os_info(os_release: str = "/etc/os-release") -> dict:
+    """Short OS name ("Debian 13", "Ubuntu 24.04") and kernel release of this machine."""
+    rel: dict = {}
+    try:
+        with open(os_release) as f:
+            for line in f:
+                k, sep, v = line.strip().partition("=")
+                if sep:
+                    rel[k] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    name = (rel.get("NAME") or "").replace(" GNU/Linux", "").strip()
+    ver = rel.get("VERSION_ID", "").strip()
+    out = {}
+    if name:
+        out["os"] = (f"{name} {ver}" if ver and ver not in name else name)[:40]
+    elif rel.get("PRETTY_NAME"):
+        out["os"] = rel["PRETTY_NAME"][:40]
+    try:
+        out["kernel"] = os.uname().release[:40]
+    except OSError:
+        pass
+    return out
 
 
 def platform_info(os_release: str = "/etc/os-release") -> dict:

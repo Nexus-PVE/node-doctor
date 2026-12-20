@@ -197,7 +197,8 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(c["ai_base_url"], "")
 
     def test_interval_floor(self):
-        self.assertEqual(server.load_config({"CHECK_INTERVAL": "1"})["interval"], 15)
+        self.assertEqual(server.load_config({"CHECK_INTERVAL": "1"})["interval"], 1)
+        self.assertEqual(server.load_config({"CHECK_INTERVAL": "0"})["interval"], 1)
 
 
 if __name__ == "__main__":
