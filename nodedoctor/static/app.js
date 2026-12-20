@@ -8,7 +8,7 @@ const HEAD = {
   unknown: "Can't tell yet",
 };
 const NO_HOST = {
-  container: "Not available in this install. Install the Node Doctor agent on the Linux node and set Agent address in the app's settings to see this.",
+  container: "Not available yet. Install the Node Doctor agent on your Linux node, then click Connect to your Linux node (or Settings › Linux node agent).",
   native: "Host facts are switched off (HOST_STATS).",
   remote: "The agent sent no host facts.",
 };
@@ -86,6 +86,8 @@ function renderStatus(s) {
   const okN = r.checks.filter((c) => c.status === "ok").length;
   bits.unshift(okN === r.checks.length ? `all ${okN} checks OK` : `${okN} of ${r.checks.length} checks OK`);
   $("uptime").textContent = bits.join(" · ");
+  // First-run help: the Pi Desktop copy that can't reach a node and has no agent yet.
+  $("connect").hidden = !(s.mode === "container" && r.unreachable);
 
   const ul = $("checks");
   ul.replaceChildren();
@@ -368,7 +370,7 @@ const SECRET_HELP = {
     "Optional. An https link from ntfy.sh, a Discord webhook or a Slack webhook for down/recovered messages."],
 };
 
-async function openSettings() {
+async function openSettings(focusId) {
   const dlg = $("settings");
   $("settings-error").textContent = "";
   try {
@@ -387,7 +389,7 @@ async function openSettings() {
     }
     if ($("f-DISK_WARN").selectedIndex < 0) $("f-DISK_WARN").value = "85";
     dlg.showModal();
-    $("f-NODE_NAME").focus();
+    $(typeof focusId === "string" ? focusId : "f-NODE_NAME").focus();
   } catch (e) {
     setLive("lost", "could not load settings");
   }
@@ -419,6 +421,7 @@ async function saveSettings(ev) {
 }
 
 $("open-settings").addEventListener("click", openSettings);
+$("connect").addEventListener("click", () => openSettings("f-AGENT_URL"));
 $("settings-cancel").addEventListener("click", () => $("settings").close());
 $("settings-form").addEventListener("submit", saveSettings);
 $("recheck").addEventListener("click", recheck);

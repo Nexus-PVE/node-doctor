@@ -96,6 +96,7 @@ kbd {
 .score[data-level="ok"] { color: var(--ok); }
 .score[data-level="warn"] { color: var(--warn); }
 .score[data-level="fail"] { color: var(--fail); }
+.connect { margin-top: 8px; }
 .headline { font-size: 1.15rem; font-weight: 600; }
 .strip-wrap .label { display: flex; justify-content: space-between; font-size: 0.86rem; }
 .strip { display: flex; height: 14px; gap: 1px; background: var(--track); border-radius: 2px; overflow: hidden; }
