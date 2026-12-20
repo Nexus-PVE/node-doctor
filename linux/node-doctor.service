@@ -1,5 +1,5 @@
 [Unit]
-Description=Node Doctor dashboard for a Pi Node (read-only)
+Description=Linux Node Doctor dashboard for a Pi Node (read-only)
 Documentation=https://github.com/Nexus-PVE/node-doctor
 After=network-online.target
 Wants=network-online.target

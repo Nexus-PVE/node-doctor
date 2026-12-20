@@ -1,9 +1,9 @@
-# Node Doctor
+# Linux Node Doctor
 
 A one-page, terminal-style health dashboard for a Pi Network node running on Linux.
 Read-only, standard-library Python, no telemetry.
 
-![Node Doctor dashboard (demo data)](docs/screenshot.png)
+![Linux Node Doctor dashboard (demo data)](docs/screenshot.png)
 
 Node Doctor checks your node every minute: sync against Pi mainnet, the peer port, Horizon and
 the history archive, the node's Docker container, disk, memory, swap and clock sync. When something

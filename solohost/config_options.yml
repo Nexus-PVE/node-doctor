@@ -1,7 +1,7 @@
-title: Node Doctor
+title: Linux Node Doctor
 eyebrow: SoloHost App
 description: >
-  Checks your Pi Node every minute and explains any problem in plain words.
+  Checks a Pi Node running on Linux every minute and explains any problem in plain words.
   Read-only. It never asks for your seed phrase, passphrase or wallet keys.
 footer_hint: Your settings stay on this computer.
 output_file: .env

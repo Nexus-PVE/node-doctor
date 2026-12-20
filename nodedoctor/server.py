@@ -284,7 +284,7 @@ def main() -> None:
         threading.Thread(target=asrv.serve_forever, daemon=True).start()
         print(f"Agent endpoint on {cfg['agent_bind']}:{cfg['agent_port']} (token required)", flush=True)
     srv = ThreadingHTTPServer((cfg["bind"], cfg["port"]), make_handler(app))
-    print(f"Node Doctor {VERSION} on {cfg['bind']}:{cfg['port']}, checking every {cfg['interval']}s"
+    print(f"Linux Node Doctor {VERSION} on {cfg['bind']}:{cfg['port']}, checking every {cfg['interval']}s"
           f"{' (DEMO DATA)' if cfg['demo'] else ''}", flush=True)
     try:
         srv.serve_forever()
