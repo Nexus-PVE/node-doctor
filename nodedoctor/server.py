@@ -23,7 +23,7 @@ from . import alerts, checks, doctor, metrics, selfupdate, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.6.4"
+VERSION = "0.7.0"
 STORE_EVERY = 15.0   # seconds between stored samples when checks run faster
 PUBLIC_EVERY = 10.0  # seconds between asks to the public Pi API
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
@@ -122,6 +122,7 @@ def load_config(env: dict | None = None, resolve: bool | None = None) -> dict:
         "ai_model": e.get("AI_MODEL", ""),
         "ai_api_key": e.get("AI_API_KEY", ""),
         "alert_url": e.get("ALERT_WEBHOOK_URL", "").strip(),
+        "weekly": e.get("WEEKLY_SUMMARY", "off") == "on",
         "data_dir": e.get("DATA_DIR", "/data"),
         "port": int(e.get("PORT", "8080") or 8080),
         "bind": e.get("BIND", "0.0.0.0").strip() or "0.0.0.0",
@@ -250,7 +251,41 @@ class App:
         self._self_busy = False
         self._stop = threading.Event()
         self._wake = threading.Event()   # set to end the current wait early (new interval)
-        self.alerter = alerts.Alerter(cfg.get("alert_url", ""))
+        self.alerter = self._make_alerter()
+
+    def _make_alerter(self) -> alerts.Alerter:
+        return alerts.Alerter(self.cfg.get("alert_url", ""), name=self.cfg.get("node_name", ""))
+
+    def test_alert(self) -> dict:
+        if not self.cfg.get("alert_url"):
+            return {"ok": False, "message": "Save an alert link first."}
+        if self.alerter.test():
+            return {"ok": True, "message": "Sent. Check your phone."}
+        return {"ok": False, "message": "Could not send. Check the link (Telegram needs ?chat_id=...) and this machine's internet access."}
+
+    def maybe_weekly(self, now: float | None = None) -> bool:
+        """Send the weekly summary once, on Monday from 09:00 (this machine's local time)."""
+        if not (self.cfg.get("weekly") and self.cfg.get("alert_url")):
+            return False
+        now = time.time() if now is None else now
+        lt = time.localtime(now)
+        if lt.tm_wday != 0 or lt.tm_hour < 9:
+            return False
+        week = time.strftime("%G-W%V", lt)
+        mark = Path(self.cfg["data_dir"]) / "weekly-sent"
+        try:
+            if mark.read_text().strip() == week:
+                return False
+        except OSError:
+            pass
+        offset = -(time.altzone if lt.tm_isdst > 0 else time.timezone)
+        sent = self.alerter.weekly(self.store.report(now=now, interval=self.cfg["interval"], utc_offset_s=offset))
+        if sent:
+            try:
+                mark.write_text(week)
+            except OSError:
+                pass
+        return sent
 
     def _remote(self) -> dict | None:
         """Facts and host stats from a remote agent, cached for one check interval."""
@@ -290,7 +325,7 @@ class App:
             return h if isinstance(h, dict) else None
         return system.host_stats() if self.cfg.get("host_stats") else None
 
-    LIVE_KEYS = ("horizon_url", "history_url", "peer_host", "interval", "alert_url", "agent_url",
+    LIVE_KEYS = ("horizon_url", "history_url", "peer_host", "interval", "alert_url", "weekly", "agent_url",
                  "remote_token", "node_name", "ssh_target", "node_host", "container_name", "expect_inbound", "disk_warn",
                  "theme")
 
@@ -313,7 +348,7 @@ class App:
         moved = any(old.get(k) != fresh.get(k) for k in ("peer_host", "agent_url", "horizon_url"))
         for k in self.LIVE_KEYS:
             self.cfg[k] = fresh[k]
-        self.alerter = alerts.Alerter(self.cfg.get("alert_url", ""))
+        self.alerter = self._make_alerter()
         self._remote_cache = None
         if old.get("interval") != fresh.get("interval"):
             self._wake.set()   # don't sit out the rest of the old interval
@@ -489,6 +524,7 @@ class App:
             self.store.add(report)
             self._stored = (t, lvl)
         self.alerter.observe(report)
+        self.maybe_weekly()
         return report
 
     def _fetch_checks(self, url: str, timeout: float):
@@ -681,6 +717,10 @@ def make_handler(app: App):
                 return self._json(app.diagnose())
             if path == "/api/settings":
                 return self._save_settings()
+            if path == "/api/alert-test":
+                if not self._same_origin():
+                    return self._json({"error": "Forbidden"}, 403)
+                return self._json(app.test_alert())
             if path == "/api/update":
                 if not self._same_origin():
                     return self._json({"error": "Forbidden"}, 403)

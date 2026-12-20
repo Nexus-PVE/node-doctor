@@ -71,6 +71,8 @@ def _alert(v: str) -> str:
     v = v.strip()
     if v and not v.startswith("https://"):
         raise ValueError("Alert link must start with https://")
+    if v.startswith("https://api.telegram.org/") and "chat_id=" not in v:
+        raise ValueError("Telegram link: add ?chat_id=YOUR_CHAT_ID after /sendMessage")
     return v
 
 
@@ -138,6 +140,7 @@ FIELDS = {
     "EXPECT_INBOUND": _choice("on", "off"),
     "DISK_WARN": _int_range(50, 98, "Disk warning"),
     "ALERT_WEBHOOK_URL": _alert,
+    "WEEKLY_SUMMARY": _choice("off", "on"),
     "AUTO_UPDATE": _choice("on", "off"),
     "THEME": _choice(*THEMES),
 }
@@ -195,6 +198,7 @@ def public_view(values: Dict[str, str], cfg: dict) -> dict:
         "EXPECT_INBOUND": "on" if cfg.get("expect_inbound", True) else "off",
         "DISK_WARN": str(int(cfg.get("disk_warn", 85))),
         "AUTO_UPDATE": "off",
+        "WEEKLY_SUMMARY": "on" if cfg.get("weekly") else "off",
         "THEME": cfg.get("theme", "default"),
     }
     cur.update({k: v for k, v in values.items() if k not in SECRET})

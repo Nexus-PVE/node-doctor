@@ -111,8 +111,10 @@ PORT=18431
 CHECK_INTERVAL=60
 # Container name, if auto-detect (image name contains "pi-node") picks the wrong one.
 #CONTAINER_NAME=mainnet
-# Optional alerts: https link from ntfy.sh, a Discord webhook or a Slack webhook.
+# Optional phone alerts: an ntfy topic link, a Telegram bot sendMessage link with ?chat_id=,
+# or a Discord or Slack webhook. WEEKLY_SUMMARY=on also sends a 7-day summary on Mondays.
 #ALERT_WEBHOOK_URL=
+#WEEKLY_SUMMARY=off
 # Agent mode: serve read-only facts to a Node Doctor app on another computer.
 #AGENT_BIND=
 #AGENT_PORT=18432

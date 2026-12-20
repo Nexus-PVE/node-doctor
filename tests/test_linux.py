@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
-from nodedoctor import checks, collect, doctor, server, system
+from nodedoctor import checks, collect, doctor, server, settings, system
 from nodedoctor.store import Store
 
 from test_checks import CFG, fake_fetch, up
@@ -1077,3 +1077,43 @@ class FeedbackTest(unittest.TestCase):
             self.assertIn(f"template={name}", js)
             if name != "idea.yml":
                 self.assertIn("id: report", text)
+
+
+class WeeklySummaryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", port_scan=False, data_dir=self.tmp.name,
+                   alert_url="https://ntfy.sh/t", weekly=True, node_name="N")
+        self.app = server.App(cfg, Store(str(Path(self.tmp.name) / "w.db")), fake_fetch(), up)
+        self.sent = []
+        self.app.alerter.sender = lambda u, title, text, level: self.sent.append(title) or True
+
+    def _local(self, y, mo, d, h):
+        return time.mktime((y, mo, d, h, 5, 0, 0, 0, -1))
+
+    def test_sent_once_on_monday_morning(self):
+        mon = self._local(2026, 12, 21, 9)   # a Monday
+        self.assertFalse(self.app.maybe_weekly(self._local(2026, 12, 21, 8)))
+        self.assertFalse(self.app.maybe_weekly(self._local(2026, 12, 22, 10)))   # Tuesday
+        self.assertTrue(self.app.maybe_weekly(mon))
+        self.assertFalse(self.app.maybe_weekly(mon + 3600))                      # already sent this week
+        self.assertEqual(self.sent, ["N: weekly summary"])
+        self.assertTrue(self.app.maybe_weekly(self._local(2026, 12, 28, 9)))     # next Monday
+
+    def test_off_sends_nothing(self):
+        self.app.cfg["weekly"] = False
+        self.assertFalse(self.app.maybe_weekly(self._local(2026, 12, 21, 9)))
+
+    def test_test_alert(self):
+        self.assertTrue(self.app.test_alert()["ok"])
+        self.assertEqual(self.sent, ["N: test alert"])
+        self.app.cfg["alert_url"] = ""
+        self.assertIn("Save an alert link", self.app.test_alert()["message"])
+
+    def test_telegram_link_needs_chat_id(self):
+        with self.assertRaises(ValueError):
+            settings.validate({"ALERT_WEBHOOK_URL": "https://api.telegram.org/bot1:A/sendMessage"}, {})
+        out = settings.validate({"ALERT_WEBHOOK_URL": "https://api.telegram.org/bot1:A/sendMessage?chat_id=5",
+                                 "WEEKLY_SUMMARY": "on"}, {})
+        self.assertEqual(out["WEEKLY_SUMMARY"], "on")

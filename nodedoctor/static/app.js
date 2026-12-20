@@ -697,7 +697,7 @@ let mode = "container";
 const SECRET_HELP = {
   REMOTE_AGENT_TOKEN: ["Token saved and hidden. Leave the field as it is to keep it, paste a new token to replace it, or type - to remove it.", "Paste the token the installer printed."],
   ALERT_WEBHOOK_URL: ["Link saved and hidden. Leave the field as it is to keep it, paste a new link to replace it, or type - to remove it.",
-    "Optional. An https link from ntfy.sh, a Discord webhook or a Slack webhook for down/recovered messages."],
+    "Optional. Phone alerts when the node goes down and recovers: an ntfy topic (https://ntfy.sh/your-topic), a Telegram bot link (https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>), or a Discord or Slack webhook."],
 };
 
 async function openSettings(focusId) {
@@ -898,3 +898,17 @@ setInterval(loadUpdate, 30 * 60 * 1000);
 // Reads results only; the node is checked on the server's interval.
 function poll() { setTimeout(async () => { await load(); poll(); }, fast() ? 1000 : 10000); }
 setInterval(tick, 1000);
+
+$("alert-test").addEventListener("click", async () => {
+  const btn = $("alert-test"), st = $("alert-status");
+  btn.disabled = true;
+  st.textContent = "Sending...";
+  try {
+    const r = await fetch("api/alert-test", { method: "POST", headers: { "Content-Type": "application/json", "X-Node-Doctor": "settings" }, body: "{}" }).then((x) => x.json());
+    st.textContent = r.message || r.error || "Done";
+  } catch (e) {
+    st.textContent = "Could not reach the dashboard.";
+  } finally {
+    btn.disabled = false;
+  }
+});
