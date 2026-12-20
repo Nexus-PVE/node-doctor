@@ -365,9 +365,9 @@ class FastIntervalTest(unittest.TestCase):
         app.check_once()
         self.assertEqual(len(store.history()), 2)
 
-    def test_interval_setting_accepts_1(self):
+    def test_interval_setting_accepts_3(self):
         from nodedoctor import settings
-        self.assertEqual(settings.validate({"CHECK_INTERVAL": "1"}, {})["CHECK_INTERVAL"], "1")
+        self.assertEqual(settings.validate({"CHECK_INTERVAL": "3"}, {})["CHECK_INTERVAL"], "3")
 
 
 class FetchLatestTest(unittest.TestCase):

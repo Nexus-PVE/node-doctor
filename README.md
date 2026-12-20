@@ -7,7 +7,7 @@ Read-only, standard-library Python, no telemetry.
 
 ![Linux Node Doctor dashboard (demo data)](docs/screenshot.png)
 
-Node Doctor checks your node every minute by default (choose 1 second to 5 minutes in Settings): sync against Pi mainnet, the peer port, Horizon and
+Node Doctor checks your node every minute by default (choose 3 seconds to 5 minutes in Settings): sync against Pi mainnet, the peer port, Horizon and
 the history archive, the node's Docker container, disk, memory, swap and clock sync. When something
 is wrong, the doctor panel explains it in plain words and gives fix steps (built-in rules, or any
 OpenAI-compatible model you choose).
@@ -232,9 +232,9 @@ run `sudo node-doctor report` and send it with the install problem form ([Feedba
 events; then ledger (status green "in sync" or red "NOT in sync"; "behind" green at 0, orange from 1), container, ports and the doctor. The green dot next to "live" breathes while
 the page is receiving fresh results.
 
-**Check every 1 second** (Settings › Check every) watches your node continuously. To stay polite,
+**Check every 3 seconds** (Settings › Check every) watches your node continuously. To stay polite,
 the public Pi API is still asked at most every 10 s, and history keeps one sample per 15 s plus
-every change of health. A 1 s interval costs some CPU on the node; 30 s or 1 minute is enough for
+every change of health. A 3 s interval costs some CPU on the node; 30 s or 1 minute is enough for
 most people.
 
 ## Security model
@@ -252,7 +252,7 @@ most people.
 | --- | --- | --- |
 | `NODE_HOST` | `127.0.0.1` native, `host.docker.internal` in Docker | Where the node's ports answer |
 | `BIND`, `PORT` | `127.0.0.1`, `18431` native | Dashboard listen address |
-| `CHECK_INTERVAL` | `60` | Seconds between checks: 1, 30, 60 or 300 in Settings. At 1 s the public Pi API is still asked at most every 10 s and history keeps one sample per 15 s (plus every change of health) |
+| `CHECK_INTERVAL` | `60` | Seconds between checks: 3, 30, 60 or 300 in Settings. At 3 s the public Pi API is still asked at most every 10 s and history keeps one sample per 15 s (plus every change of health) |
 | `CONTAINER_NAME` | auto | Node container if auto-detect (image contains `pi-node`) is wrong |
 | `AGENT_BIND`, `AGENT_PORT`, `AGENT_TOKEN` | off | Agent endpoint on the Linux node |
 | `AGENT_URL`, `REMOTE_AGENT_TOKEN` | off | Read facts from an agent (Pi Desktop side) |
