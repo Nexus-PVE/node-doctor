@@ -23,7 +23,7 @@ from . import alerts, checks, doctor, selfupdate, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.3.3"
+VERSION = "0.3.4"
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
 UPDATE_DIR = "/var/lib/node-doctor/update"
 UPDATE_UNIT = "/etc/systemd/system/node-doctor-update.path"
@@ -125,6 +125,7 @@ def load_config(env: dict | None = None, resolve: bool | None = None) -> dict:
         # From the Settings dialog (or env).
         "node_name": e.get("NODE_NAME", "").strip(),
         "ssh_target": e.get("SSH_TARGET", "").strip(),
+        "theme": e.get("THEME", "default") if e.get("THEME") in settings.THEMES else "default",
         "node_host": node_typed,
         "container_name": e.get("CONTAINER_NAME", "").strip(),
         "expect_inbound": e.get("EXPECT_INBOUND", "on") != "off",
@@ -268,7 +269,8 @@ class App:
         return system.host_stats() if self.cfg.get("host_stats") else None
 
     LIVE_KEYS = ("horizon_url", "history_url", "peer_host", "interval", "alert_url", "agent_url",
-                 "remote_token", "node_name", "ssh_target", "node_host", "container_name", "expect_inbound", "disk_warn")
+                 "remote_token", "node_name", "ssh_target", "node_host", "container_name", "expect_inbound", "disk_warn",
+                 "theme")
 
     def settings_view(self) -> dict:
         return settings.public_view(settings.load(self.cfg["data_dir"]), self.cfg)
@@ -460,6 +462,7 @@ class App:
                 "ai": "ai" if self.cfg["ai_base_url"] else "rules",
                 "node_name": self.cfg.get("node_name", ""),
                 "ssh": self.ssh_target(),
+                "theme": self.cfg.get("theme", "default"),
                 "mode": self.mode(),
                 "demo": bool(self.cfg.get("demo")),
                 "host": self.host(),

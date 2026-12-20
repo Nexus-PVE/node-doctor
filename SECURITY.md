@@ -36,6 +36,13 @@ Only the latest release gets fixes.
   nothing on your computer outside the container changes. If the new code does not start, the
   image's own version runs instead. There is no automatic mode for this copy. Like any update, it
   trusts whoever controls the repository. Removing the app's data volume returns it to the image.
+- Peer details (0.3.4+): the helper asks the node from inside its own container
+  (`docker exec <container> curl http://127.0.0.1:11626/info` and `/peers`), so stellar-core's
+  admin port never has to be opened. That port has no password and also accepts control
+  commands: keep it closed to the network. Node Doctor calls only those two read-only paths,
+  keeps counts, versions, connection age and delay, and drops peer addresses and node ids.
+  `CORE_PEERS=off` in `/etc/node-doctor/node-doctor.env` turns it off. The old Pi Desktop option
+  that asked you to open port 11626 has been removed.
 - Terminal: the dashboard only shows an `ssh` command and an `ssh://` link for your own terminal.
   It has no shell, holds no SSH key and runs no commands. The SSH login setting rejects options and
   spaces, so a saved value can't smuggle `-o` flags into the command.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <title>Linux Node Doctor</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -154,6 +154,17 @@
       </select>
       <p class="help"></p>
 
+      <label for="f-THEME">Theme</label>
+      <select id="f-THEME" name="THEME" aria-describedby="h-THEME">
+        <option value="default">Default (dark teal)</option>
+        <option value="dracula">Dracula</option>
+        <option value="gruvbox">Gruvbox</option>
+        <option value="nord">Nord</option>
+        <option value="green">Green screen</option>
+        <option value="paper">Paper (light)</option>
+      </select>
+      <p class="help" id="h-THEME">Colours and font. Previewed as you choose; kept when you press Save.</p>
+
       <label for="f-ALERT_WEBHOOK_URL">Alert link</label>
       <input id="f-ALERT_WEBHOOK_URL" name="ALERT_WEBHOOK_URL" type="password" autocomplete="off" aria-describedby="h-ALERT_WEBHOOK_URL">
       <p class="help" id="h-ALERT_WEBHOOK_URL"></p>
@@ -191,6 +202,8 @@
     <a id="ssh-open" class="btn primary" href="#">Open in Terminal</a>
   </div>
   <p id="ssh-note" class="help small"></p>
+  <h3 class="sub">peer details <span id="core-age" class="dim small"></span></h3>
+  <dl id="core-list" class="kv corekv"></dl>
   <h3 class="sub">pi-node status <span id="pn-age" class="dim small"></span></h3>
   <pre id="pn-text" class="report" tabindex="0" aria-label="Latest pi-node status report"></pre>
   <div class="actions">

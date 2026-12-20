@@ -68,8 +68,15 @@ class CollectTest(unittest.TestCase):
         r = FakeRunner()
         with unittest.mock.patch("shutil.which", return_value="/usr/sbin/ufw"):
             collect.collect(r)
+        execs = [a for a in r.calls if a[:2] == ["docker", "exec"]]
         for argv in r.calls:
-            self.assertIn(tuple(argv[:2]), READ_ONLY, argv)
+            if argv not in execs:
+                self.assertIn(tuple(argv[:2]), READ_ONLY, argv)
+        # The only thing ever run inside the node container: two fixed read-only GETs.
+        for argv in execs:
+            self.assertEqual(argv[3:7], ["curl", "-s", "-m", "3"])
+            self.assertIn(argv[7], ("http://127.0.0.1:11626/info", "http://127.0.0.1:11626/peers"))
+            self.assertEqual(len(argv), 8)
 
     def test_no_docker(self):
         def runner(argv):
@@ -155,6 +162,52 @@ class PiNodeStatusTest(unittest.TestCase):
         f["pinode"]["at"] = f["collected_at"] - 3600   # stale report: fall back to TCP counts
         c = {x.id: x for x in system.system_checks(f)}
         self.assertTrue(c["peers"].detail.startswith("25 incoming"))
+
+
+class CorePeersTest(unittest.TestCase):
+    INFO = {"info": {"state": "Synced!", "peers": {"authenticated_count": 3, "pending_count": 1},
+                     "quorum": {"node": "GSECRETID", "qset": {"agree": 3, "missing": 1, "disagree": 0,
+                                                              "fail_at": 2, "hash": "abc", "phase": "EXTERNALIZE"}}}}
+    PEERS = {"authenticated_peers": {
+                 "inbound": [{"address": "203.0.113.7:31402", "elapsed": 100, "id": "GAAA", "latency": 90, "ver": "v28.0.1"},
+                             {"address": "203.0.113.8:31402", "elapsed": 9000, "id": "GBBB", "latency": 300, "ver": "stellar-core 28.0.1 (abc)"}],
+                 "outbound": [{"address": "198.51.100.9:31402", "elapsed": 50, "id": "GCCC", "latency": 120, "ver": "v28.0.0"}]},
+             "pending_peers": {"inbound": None, "outbound": [{"address": "198.51.100.1:31402"}]}}
+
+    def runner(self, calls):
+        def run(argv):
+            calls.append(argv)
+            return json.dumps(self.INFO if argv[-1].endswith("/info") else self.PEERS)
+        return run
+
+    def test_numbers_only_and_fixed_commands(self):
+        calls = []
+        c = collect.core_facts(self.runner(calls), "mainnet", None, 1000.0)
+        self.assertEqual((c["peers_in"], c["peers_out"], c["pending"]), (2, 1, 1))
+        self.assertEqual(c["versions"], [["v28.0.1", 2], ["v28.0.0", 1]])
+        self.assertEqual((c["longest_s"], c["latency_ms"]), (9000, 120))
+        self.assertEqual(c["quorum"], {"agree": 3, "missing": 1, "disagree": 0, "fail_at": 2})
+        dumped = json.dumps(c)
+        for leak in ("203.0.113", "198.51.100", "GAAA", "GSECRETID", "abc"):
+            self.assertNotIn(leak, dumped)
+        self.assertEqual(calls, [["docker", "exec", "mainnet", "curl", "-s", "-m", "3", f"http://127.0.0.1:11626/{p}"]
+                                 for p in ("info", "peers")])
+
+    def test_cached_off_and_failures(self):
+        calls = []
+        prev = {"at": 1000.0, "peers_in": 1}
+        self.assertIs(collect.core_facts(self.runner(calls), "mainnet", prev, 1100.0), prev)
+        self.assertEqual(calls, [])
+        with unittest.mock.patch.dict(os.environ, {"CORE_PEERS": "off"}):
+            self.assertIsNone(collect.core_facts(self.runner(calls), "mainnet", None, 1.0))
+        self.assertIsNone(collect.core_facts(self.runner(calls), "", None, 1.0))
+        for bad in (lambda a: "", lambda a: "[]", lambda a: "<html>"):
+            self.assertIn("error", collect.core_facts(bad, "mainnet", None, 1.0))
+        def boom(a):
+            raise OSError("no curl")
+        self.assertIn("error", collect.core_facts(boom, "mainnet", None, 1.0))
+        odd = collect.summarise_core({"info": "x"}, {"authenticated_peers": {"inbound": "x", "outbound": [1, {"ver": 5}]}})
+        self.assertEqual((odd["peers_in"], odd["peers_out"]), (0, 1))
 
 
 class SystemChecksTest(unittest.TestCase):
@@ -510,6 +563,20 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(self.app.ssh_target(), {"target": "node", "set": False})
         self.post({"SSH_TARGET": "me@10.0.0.5"})
         self.assertEqual(self.app.ssh_target(), {"target": "me@10.0.0.5", "set": True})
+
+    def test_theme_saved_and_validated(self):
+        self.assertEqual(self.app.status()["theme"], "default")
+        self.assertEqual(self.post({"THEME": "dracula"})[1]["THEME"], "dracula")
+        self.assertEqual(self.app.status()["theme"], "dracula")
+        self.assertEqual(self.post({"THEME": "<script>"})[0], 400)
+        self.assertEqual(self.app.status()["theme"], "dracula")
+        css = (Path(__file__).parent.parent / "nodedoctor" / "static" / "style.css").read_text()
+        html = (Path(__file__).parent.parent / "nodedoctor" / "static" / "index.html").read_text()
+        for t in self.st.THEMES:
+            self.assertIn(f'value="{t}"', html)
+            if t != "default":
+                self.assertIn(f':root[data-theme="{t}"]', css)
+        self.assertEqual(server.load_config({"THEME": "nope"})["theme"], "default")
 
     def test_token_tail_only(self):
         tok = "x" * 28 + "ab12"

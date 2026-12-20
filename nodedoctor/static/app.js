@@ -56,6 +56,7 @@ function tick() {
 
 function renderStatus(s) {
   lastStatus = s;
+  if (!$("settings").open) applyTheme(s.theme);
   const r = s.report;
   lastFacts = s.facts;
   mode = s.mode;
@@ -400,6 +401,45 @@ async function diagnose() {
   } finally { b.disabled = false; }
 }
 
+// Peer details: numbers the helper read from the node's local admin port. No addresses.
+function renderCore(s) {
+  const core = (s.facts || {}).core, list = $("core-list");
+  const row = (k, v) => [el("dt", {}, k), el("dd", {}, v)];
+  $("core-age").textContent = core && core.at ? `· ${dur(Math.max(0, (s.now || Date.now() / 1000) - core.at))} ago, refreshed every 5 min` : "";
+  if (!core || core.error) {
+    list.replaceChildren(...row("", core ? core.error : (s.mode === "container"
+      ? "Connect the Node Doctor agent on your Linux node (Settings) to see peer details."
+      : "Not available yet (node container not running, helper older than 0.3.4, or CORE_PEERS=off).")));
+    return;
+  }
+  const rows = [];
+  rows.push(...row("connected", `${core.peers_in + core.peers_out} peers · ${core.peers_in} incoming, ${core.peers_out} outgoing${core.pending ? ` · ${core.pending} connecting` : ""}`));
+  if ((core.versions || []).length) rows.push(...row("versions", core.versions.map(([v, n]) => `${v} × ${n}`).join(" · ")));
+  const extra = [];
+  if (core.longest_s) extra.push(`longest connection ${dur(core.longest_s)}`);
+  if (core.latency_ms !== undefined) extra.push(`typical delay ${core.latency_ms} ms`);
+  if (extra.length) rows.push(...row("quality", extra.join(" · ")));
+  const q = core.quorum;
+  if (q && q.agree !== undefined) {
+    const bad = (q.missing || 0) + (q.disagree || 0);
+    rows.push(...row("quorum", `${q.agree} quorum nodes agree${bad ? ` · ${q.missing || 0} missing, ${q.disagree || 0} disagree` : ""}`));
+  }
+  if (core.state) rows.push(...row("core state", core.state));
+  list.replaceChildren(...rows);
+}
+
+// Theme: saved in Settings on the server; cached here so the page opens in it without a flash.
+const THEMES = ["default", "dracula", "gruvbox", "nord", "green", "paper"];
+function applyTheme(t) {
+  const name = THEMES.includes(t) ? t : "default";
+  if (name === "default") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = name;
+  try { localStorage.setItem("nd-theme", name); } catch (e) { /* private mode */ }
+}
+try { applyTheme(localStorage.getItem("nd-theme")); } catch (e) { /* private mode */ }
+$("f-THEME").addEventListener("change", (ev) => applyTheme(ev.target.value));
+$("settings").addEventListener("close", () => { if (lastStatus) applyTheme(lastStatus.theme); });
+
 let mode = "container";
 const SECRET_HELP = {
   REMOTE_AGENT_TOKEN: ["Token saved and hidden. Leave the field as it is to keep it, paste a new token to replace it, or type - to remove it.", "Paste the token the installer printed."],
@@ -454,6 +494,7 @@ async function saveSettings(ev) {
       $("settings-error").textContent = d.error || "Could not save.";
       return;
     }
+    if (lastStatus && d.THEME) lastStatus.theme = d.THEME;
     const parts = ["Saved."];
     if (d.REMOTE_AGENT_TOKEN_end && body.REMOTE_AGENT_TOKEN) parts.push(`Agent token ends in …${d.REMOTE_AGENT_TOKEN_end}.`);
     if (d.AGENT_URL) parts.push(`Reading facts from ${d.AGENT_URL}.`);
@@ -555,6 +596,7 @@ function openTerminal() {
   else { open.removeAttribute("href"); open.setAttribute("aria-disabled", "true"); }
   $("ssh-note").textContent = (ssh.set ? "" : "Using the node address. Set your SSH login in Settings (e.g. you@192.168.1.20). ") +
     "Open in Terminal works on macOS and most Linux desktops; on Windows, copy the command into PowerShell.";
+  renderCore(s);
   const pn = (s.facts || {}).pinode;
   if (pn && (pn.text || pn.error)) {
     $("pn-text").textContent = pn.text || pn.error;

@@ -14,8 +14,6 @@ services:
       AI_MODEL: ${AI_MODEL:-}
       AI_API_KEY: ${AI_API_KEY:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
-      PEER_DETAILS: ${PEER_DETAILS:-off}
-      CORE_ADMIN_URL: ${CORE_ADMIN_URL:-}
       AGENT_URL: ${AGENT_URL:-}
       REMOTE_AGENT_TOKEN: ${REMOTE_AGENT_TOKEN:-}
     volumes:
