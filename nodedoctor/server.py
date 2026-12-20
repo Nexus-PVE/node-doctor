@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import alerts, checks, doctor, settings, system
+from . import alerts, checks, doctor, selfupdate, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
@@ -135,6 +135,15 @@ def load_config(env: dict | None = None, resolve: bool | None = None) -> dict:
     return cfg
 
 
+def restart_via_launcher() -> None:
+    """Replace this process with the launcher, which starts the newest valid copy."""
+    import sys
+    root = os.environ.get("NODE_DOCTOR_LAUNCHER") or str(Path(__file__).resolve().parent.parent)
+    os.chdir(root)
+    os.execve(sys.executable, [sys.executable, "-m", "nodedoctor.launch"],
+              {**os.environ, "PYTHONPATH": root})
+
+
 def fetch_agent(url: str, token: str, timeout: float, method: str = "GET"):
     import urllib.request
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}",
@@ -214,6 +223,9 @@ class App:
         self.latest_fetch = fetch_latest
         self.update_dir = UPDATE_DIR
         self.update_unit = UPDATE_UNIT
+        self.self_fetch = selfupdate.download
+        self.restart = restart_via_launcher
+        self._self_busy = False
         self._stop = threading.Event()
         self.alerter = alerts.Alerter(cfg.get("alert_url", ""))
 
@@ -330,10 +342,44 @@ class App:
                 "pending": os.path.exists(os.path.join(self.cfg.get("data_dir", ""), "update-request")),
                 "status": status if isinstance(status, dict) else None}
 
+    def can_self_update(self) -> bool:
+        """The container copy (Pi Desktop / Docker) started by nodedoctor.launch can fetch
+        newer app code into its data volume. The Linux install uses its root service instead."""
+        return (os.environ.get("NODE_DOCTOR_SELF_UPDATE") == "1" and not self.cfg.get("demo")
+                and not os.path.exists(self.update_unit))
+
+    def self_update(self) -> None:
+        """Download a newer release into the data volume, then restart into it."""
+        if self._self_busy:
+            return
+        self._self_busy = True
+        data = self.cfg["data_dir"]
+        selfupdate.note(data, "running", "Downloading the new version...")
+
+        def work():
+            try:
+                new = selfupdate.install(data, VERSION, self.self_fetch)
+                selfupdate.note(data, "done", f"Updated to {new}.")
+                time.sleep(1)
+                self.restart()
+            except (OSError, ValueError, http.client.HTTPException, EOFError) as e:
+                msg = str(e) if isinstance(e, ValueError) else f"Could not download the update ({type(e).__name__})."
+                selfupdate.note(data, "failed", msg)
+            finally:
+                self._self_busy = False
+        threading.Thread(target=work, daemon=True).start()
+
     def update_info(self, force: bool = False) -> dict:
         latest = self.latest_version(force)
         remote = None
         state = self.local_update_state()
+        if self.can_self_update():
+            st = selfupdate.status(self.cfg["data_dir"])
+            if st and st.get("state") == "running" and not self._self_busy:
+                st = None                                   # left over from an interrupted run
+            own = {"self_update": True, "self_busy": self._self_busy, "self_status": st}
+        else:
+            own = {"self_update": False, "self_busy": False, "self_status": None}
         if self.cfg.get("agent_url"):
             # Pi Desktop side: the button updates the Linux node through its agent (0.3.3+).
             r = self._remote() or {}
@@ -345,9 +391,15 @@ class App:
                 "newer": bool(latest) and version_tuple(latest) > version_tuple(VERSION),
                 "agent_version": remote,
                 "agent_newer": bool(latest and remote) and version_tuple(latest) > version_tuple(str(remote)),
-                **state, "mode": self.mode()}
+                **state, **own, "mode": self.mode()}
 
     def request_update(self) -> dict:
+        info = self.update_info()
+        if self.can_self_update() and info["newer"]:
+            # This copy first needs nothing from the node; start it, then ask the node too.
+            self.self_update()
+            if not (self.cfg.get("agent_url") and info["agent_newer"] and info["can_update"]):
+                return self.update_info()
         if self.cfg.get("agent_url"):
             try:
                 self.agent_fetch(self.cfg["agent_url"] + "/api/agent/update",
@@ -362,6 +414,8 @@ class App:
                     f"Could not reach the Linux node agent ({type(e).__name__}).") from e
             self._remote_cache = None
             return self.update_info()
+        if self.can_self_update():
+            return info                                     # nothing newer to install
         if not self.can_update():
             raise PermissionError("Updates from the dashboard work on the Linux install only.")
         p = os.path.join(self.cfg["data_dir"], "update-request")

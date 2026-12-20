@@ -29,6 +29,13 @@ Only the latest release gets fixes.
   as `sudo node-doctor update`. Automatic updates are off by default because they trust whoever
   controls the repository with root on your node. The request file is deleted, never read or
   followed; status is written to a root-owned folder.
+- Updates in the container copy (Pi Desktop / Docker, 0.3.3+): only when you press Update now,
+  the app downloads the project's GitHub main branch over HTTPS, unpacks only plain files under
+  `nodedoctor/` into its own data volume, accepts them only if their version is newer, and
+  restarts into them. It runs as the same unprivileged user inside the same container limits;
+  nothing on your computer outside the container changes. If the new code does not start, the
+  image's own version runs instead. There is no automatic mode for this copy. Like any update, it
+  trusts whoever controls the repository. Removing the app's data volume returns it to the image.
 - Terminal: the dashboard only shows an `ssh` command and an `ssh://` link for your own terminal.
   It has no shell, holds no SSH key and runs no commands. The SSH login setting rejects options and
   spaces, so a saved value can't smuggle `-o` flags into the command.

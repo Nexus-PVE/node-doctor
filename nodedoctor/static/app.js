@@ -485,18 +485,20 @@ function renderUpdate(u) {
   if (remote && u.agent_version) {
     line += ` Linux node: ${u.agent_version}${u.agent_newer ? (u.can_update ? " (press Update now)" : " (run once on the node: sudo node-doctor update)") : ""}.`;
   }
-  if (u.mode !== "native" && u.newer) line += " This Pi Desktop copy is updated from Pi Desktop: uninstall, then install again.";
+  if (u.mode !== "native" && u.newer && !u.self_update) line += " This copy is updated by installing the new image (Pi Desktop: uninstall, then install again).";
   $("upd-line").textContent = line;
-  const st = u.status || {};
-  const busy = u.pending || st.state === "running";
-  // The button appears only when there is something it can install.
-  const wanted = remote ? u.agent_newer : u.newer;
+  const nodeSt = u.status || {}, ownSt = u.self_status || {};
+  const st = u.self_busy || (ownSt.at || 0) > (nodeSt.at || 0) ? ownSt : nodeSt;
+  const busy = u.pending || nodeSt.state === "running" || u.self_busy;
+  // The button appears only when there is something it can install: this copy, the node, or both.
+  const own = u.self_update && u.newer;
+  const node = u.can_update && (remote ? u.agent_newer : u.newer);
   const now = $("upd-now");
-  now.hidden = !(u.can_update && (wanted || busy));
+  now.hidden = !(own || node || busy);
   now.disabled = busy;
-  now.textContent = busy ? "Updating..." : (remote ? `Update the Linux node to ${u.latest}` : `Update now to ${u.latest}`);
+  now.textContent = busy ? "Updating..." : (node && !own && remote ? `Update the Linux node to ${u.latest}` : `Update now to ${u.latest}`);
   $("upd-check").disabled = busy;
-  $("upd-status").textContent = u.pending ? "Starting within a minute..." : (st.message ? `${st.message} (${new Date(st.at * 1000).toLocaleString()})` : "");
+  $("upd-status").textContent = u.pending && !u.self_busy ? "Starting within a minute..." : (st.message ? `${st.message} (${new Date(st.at * 1000).toLocaleString()})` : "");
   return busy;
 }
 async function loadUpdate(force) {
@@ -520,7 +522,7 @@ $("upd-check").addEventListener("click", async () => {
   const u = await loadUpdate(true);
   b.textContent = "Check for updates";
   if (!u) { b.disabled = false; $("upd-status").textContent = "Could not check right now."; return; }
-  const busy = u.pending || (u.status || {}).state === "running";
+  const busy = u.pending || (u.status || {}).state === "running" || u.self_busy;
   if (!busy) $("upd-status").textContent = `Checked at ${new Date().toLocaleTimeString()}.`;
 });
 $("upd-now").addEventListener("click", async () => {
@@ -532,7 +534,7 @@ $("upd-now").addEventListener("click", async () => {
     lastUpdBusy = true;
     renderUpdate(d);
     $("upd-now").hidden = false; $("upd-now").disabled = true; $("upd-now").textContent = "Updating...";
-    $("upd-status").textContent = "Starting within a minute...";
+    if (!d.self_busy) $("upd-status").textContent = "Starting within a minute...";
     updPoll = setTimeout(loadUpdate, 5000);
   } catch (e) { $("upd-status").textContent = "Could not start the update."; $("upd-now").disabled = false; }
 });

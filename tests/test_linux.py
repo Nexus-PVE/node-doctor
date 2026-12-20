@@ -312,6 +312,104 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(ids["sync"]["status"], "ok")
 
 
+class SelfUpdateTest(unittest.TestCase):
+    """The container copy downloads newer app code into its data volume."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def tarball(self, version, extra=()):
+        import io
+        import tarfile
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            files = [("node-doctor-main/nodedoctor/server.py", f'VERSION = "{version}"\n'.encode()),
+                     ("node-doctor-main/nodedoctor/static/app.js", b"//"),
+                     ("node-doctor-main/linux/install.sh", b"#!/bin/sh\n"),
+                     ("node-doctor-main/README.md", b"x")]
+            for name, body in files:
+                ti = tarfile.TarInfo(name)
+                ti.size = len(body)
+                tf.addfile(ti, io.BytesIO(body))
+            for ti in extra:
+                tf.addfile(ti, io.BytesIO(b"x" * ti.size))
+        return buf.getvalue()
+
+    def test_installs_only_app_files_of_a_newer_version(self):
+        from nodedoctor import selfupdate as su
+        new = su.install(self.data, "0.3.3", lambda: self.tarball("0.4.0"))
+        self.assertEqual(new, "0.4.0")
+        root = su.current(self.data)
+        self.assertTrue(root.endswith("v0.4.0"))
+        self.assertTrue((Path(root) / "nodedoctor" / "static" / "app.js").exists())
+        self.assertFalse((Path(root) / "linux").exists())
+        self.assertFalse((Path(root) / "README.md").exists())
+        for same_or_older in ("0.3.3", "0.3.0", "junk"):
+            with self.assertRaises(ValueError):
+                su.install(self.data, "0.4.0", lambda v=same_or_older: self.tarball(v))
+        self.assertTrue(su.current(self.data).endswith("v0.4.0"))      # untouched by refusals
+
+    def test_refuses_odd_archives(self):
+        import tarfile
+        from nodedoctor import selfupdate as su
+        bad = tarfile.TarInfo("node-doctor-main/nodedoctor/..evil/x.py")
+        bad.size = 1
+        with self.assertRaises(ValueError):
+            su.install(self.data, "0.3.3", lambda: self.tarball("0.4.0", [bad]))
+        link = tarfile.TarInfo("node-doctor-main/nodedoctor/passwd")
+        link.type, link.linkname, link.size = tarfile.SYMTYPE, "/etc/passwd", 0
+        su.install(self.data, "0.3.3", lambda: self.tarball("0.4.0", [link]))
+        self.assertFalse((Path(su.current(self.data)) / "nodedoctor" / "passwd").exists())
+        with self.assertRaises(Exception):
+            su.install(self.data, "0.3.3", lambda: b"not a tarball")
+        self.assertEqual(os.listdir(os.path.join(self.data, "app")).count("incoming"), 0)
+
+    def test_launcher_picks_newest_valid_tree(self):
+        from nodedoctor import launch, selfupdate as su
+        image = Path(self.data) / "image"
+        (image / "nodedoctor").mkdir(parents=True)
+        (image / "nodedoctor" / "server.py").write_text('VERSION = "0.3.3"\n')
+        self.assertEqual(launch.choose(self.data, str(image)), str(image))
+        su.install(self.data, "0.3.3", lambda: self.tarball("0.4.0"))
+        self.assertTrue(launch.choose(self.data, str(image), check=lambda r: True).endswith("v0.4.0"))
+        # A broken download falls back to the image and says so.
+        self.assertEqual(launch.choose(self.data, str(image), check=lambda r: False), str(image))
+        self.assertEqual(su.status(self.data)["state"], "failed")
+        # A newer image wins over an older download.
+        (image / "nodedoctor" / "server.py").write_text('VERSION = "0.5.0"\n')
+        self.assertEqual(launch.choose(self.data, str(image), check=lambda r: True), str(image))
+
+    def test_button_updates_this_copy_then_restarts(self):
+        cfg = dict(CFG, interval=60, ai_base_url="", ai_model="", data_dir=self.data)
+        app = server.App(cfg, Store(str(Path(self.data) / "s.db")), fake_fetch(), up)
+        app.update_unit = str(Path(self.data) / "none")
+        app.latest_fetch = lambda: "9.9.9"
+        app.self_fetch = lambda: self.tarball("9.9.9")
+        restarted = threading.Event()
+        app.restart = restarted.set
+        self.assertFalse(app.update_info()["self_update"])      # not started by the launcher
+        with unittest.mock.patch.dict(os.environ, {"NODE_DOCTOR_SELF_UPDATE": "1"}):
+            self.assertTrue(app.update_info()["self_update"])
+            app.request_update()
+            self.assertTrue(restarted.wait(5))
+            from nodedoctor import selfupdate as su
+            self.assertTrue(su.current(self.data).endswith("v9.9.9"))
+            # Offline: reported, no restart, still running the old code.
+            restarted.clear()
+            app.self_fetch = unittest.mock.Mock(side_effect=OSError("offline"))
+            app.request_update()
+            for _ in range(50):
+                if not app._self_busy:
+                    break
+                time.sleep(0.05)
+            self.assertFalse(restarted.is_set())
+            self.assertEqual(app.update_info()["self_status"]["state"], "failed")
+
+
 import unittest.mock  # noqa: E402
 
 if __name__ == "__main__":
