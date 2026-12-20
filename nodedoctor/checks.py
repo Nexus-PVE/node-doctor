@@ -27,6 +27,8 @@ _SEVERITY = {OK: 0, UNKNOWN: 1, WARN: 2, FAIL: 3}
 # Ledger lag thresholds (Pi closes a ledger roughly every 5 seconds).
 LAG_WARN = 10
 LAG_FAIL = 60
+# The network closes a ledger about every 5 s. No new ledger for this long, network-wide, is a stall.
+STALL_S = 60
 
 USER_AGENT = "NodeDoctor/0.2"
 
@@ -326,8 +328,22 @@ def scan_ports(host: str, probe: Probe, timeout: float, first: int = 31400, last
     return {str(p): bool(r) for p, r in zip(ports, res)}
 
 
+def network_stall(public_root: Any, prev_public: int | None, now: float) -> int | None:
+    """Seconds the whole network has gone without a new ledger, or None when it is closing them.
+
+    Needs two signs, so a wrong clock on this computer alone can't raise it: the public API's
+    latest ledger is old, and its ledger number has not moved since the previous check."""
+    if not isinstance(public_root, dict):
+        return None
+    age = _iso_age(public_root.get("history_latest_ledger_closed_at"), now)
+    led = _int(public_root.get("history_latest_ledger")) or _int(public_root.get("core_latest_ledger"))
+    if age is None or age < STALL_S or (prev_public is not None and led is not None and led != prev_public):
+        return None
+    return age
+
+
 def run_checks(cfg: dict, fetch: Fetch = fetch_json, probe: Probe = tcp_open, now: float | None = None,
-               extra: list[Check] | None = None) -> Report:
+               extra: list[Check] | None = None, prev_public: int | None = None) -> Report:
     timeout = float(cfg.get("timeout", 4.0))
     seen: dict[str, Any] = {}
 
@@ -359,10 +375,17 @@ def run_checks(cfg: dict, fetch: Fetch = fetch_json, probe: Probe = tcp_open, no
     root_url = cfg.get("horizon_url", "").rstrip("/") + "/"
     pub_url = cfg.get("public_url", "").rstrip("/") + "/"
     h_check = protocol_ready(h_check, seen.get(root_url), seen.get(pub_url))
+    stall = network_stall(seen.get(pub_url), prev_public, time.time())
+    if stall and not unreachable and s_check.status != FAIL:
+        s_check = Check("sync", "Sync", WARN,
+                        f"The whole Pi network has not closed a ledger for {stall // 60} min. Your node is "
+                        "waiting with everyone else; this is not a problem on your side.", lag)
     checks = [s_check, p_check, h_check, a_check, pub_check] + list(extra or [])
     score, level = score_checks(checks)
     t = now if now is not None else time.time()
     info = node_info(seen.get(root_url), seen.get(pub_url), time.time())
+    if stall:
+        info["network_stall_s"] = stall
     info.update(core_peers(cfg.get("core_admin_url", ""), fetch, timeout))
     if cfg.get("port_scan", True) and not unreachable:
         info["ports"] = scan_ports(peer_host, probe, min(timeout, 1.5))

@@ -117,6 +117,15 @@ def seed_history(store: Store, now: float) -> None:
                    "lag": 400 if down else 1,
                    "checks": [{"id": "sync", "label": "Sync", "status": "fail"},
                               {"id": "container", "label": "Node container", "status": "fail"}] if down else []})
+    # A short stall of the whole network two days ago: not the node's fault.
+    for i in range(2 * 288 + 40, 2 * 288 + 36, -1):
+        t = now - i * 300
+        store.add({"checked_at": t, "score": 90, "level": "warn", "local_ledger": _ledger(t), "public_ledger": _ledger(t),
+                   "lag": 0, "info": {"network_stall_s": 240}, "checks": []})
+    # Disk use of the data folder grows about 1.8 GB a day.
+    for h in range(7 * 24, 0, -1):
+        store.add_disks([{"path": "/var/lib/docker/volumes/mainnet", "total": 512e9, "free": 201e9 + h * 0.075e9},
+                         {"path": "/", "total": 64e9, "free": 31e9}], now=now - h * 3600)
     for i in range(24 * 60, 0, -1):
         t = now - i * 60
         lag = 1 + int(2 * abs(math.sin(i / 37)))

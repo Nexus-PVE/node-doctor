@@ -511,8 +511,15 @@ function incidentLasted(i) {
 }
 function windowLine(w) {
   if (!w.n) return "no data yet";
-  return `${pct(w.uptime)} · ${plural(w.incidents, "incident")}${w.down_s ? ` · ${longDur(w.down_s)} down` : ""} · monitored ${longDur(w.monitored_s)}`;
+  return `${pct(w.uptime)} · ${plural(w.incidents, "incident")}${w.down_s ? ` · ${longDur(w.down_s)} down` : ""}` +
+    `${w.stalls ? ` · ${plural(w.stalls, "network stall")}` : ""} · monitored ${longDur(w.monitored_s)}`;
 }
+const causeText = (i) => (i.cause === "network" ? "Pi network" : "your node");
+const failedText = (i) => (i.stall_only ? "whole network stopped closing ledgers" : (i.checks || []).join(", ") || "not recorded");
+const SOURCE_NOTE = {
+  node: "From the node itself, kept there for 7 days.",
+  "this copy": "From this copy only, while it was running: update the Linux node to 0.6.0 or newer to see the node's own 7 days.",
+};
 function renderHistoryReport(d) {
   histData = d.error ? null : d;
   $("hist-error").hidden = !d.error;
@@ -520,6 +527,7 @@ function renderHistoryReport(d) {
   $("hist-copy").disabled = !!d.error;
   if (d.error) return;
   $("hist-node").textContent = d.node_name ? `· ${d.node_name}` : "";
+  $("hist-source").textContent = SOURCE_NOTE[d.source] || SOURCE_NOTE.node;
   kv($("hist-summary"), [["last 24 h", windowLine(d.day), d.day.uptime !== null && d.day.uptime < 99 ? "warn" : ""],
     ["last 7 days", windowLine(d.week), d.week.uptime !== null && d.week.uptime < 99 ? "warn" : ""]]);
   const days = $("hist-days");
@@ -542,8 +550,8 @@ function renderHistoryReport(d) {
   const body = $("hist-incidents").tBodies[0];
   body.replaceChildren();
   for (const i of d.incidents) {
-    const tr = el("tr", i.ongoing ? { class: "fail" } : {});
-    tr.append(el("td", {}, when(i.start)), el("td", {}, incidentLasted(i)), el("td", {}, (i.checks || []).join(", ") || "not recorded"));
+    const tr = el("tr", i.ongoing && i.cause !== "network" ? { class: "fail" } : i.cause === "network" ? { class: "net" } : {});
+    tr.append(el("td", {}, when(i.start)), el("td", {}, incidentLasted(i)), el("td", {}, causeText(i)), el("td", {}, failedText(i)));
     body.append(tr);
   }
   $("hist-incidents").hidden = !d.incidents.length;
@@ -552,12 +560,12 @@ function renderHistoryReport(d) {
 }
 function historyText(d) {
   const lines = [`Linux Node Doctor ${d.version} · uptime report${d.node_name ? ` · ${d.node_name}` : ""}${d.demo ? " · demo data" : ""}`,
-    `Made ${when(d.now)}`,
+    `Made ${when(d.now)} · ${SOURCE_NOTE[d.source] || SOURCE_NOTE.node}`,
     `Last 24 h:   ${windowLine(d.day)}`,
     `Last 7 days: ${windowLine(d.week)}`, "", "By day (share of checks without a failure):"];
   d.days.forEach((b) => lines.push(`  ${dayName(b.start + 43200).padEnd(12)} ${b.n ? `${pct(b.uptime).padEnd(7)} monitored ${longDur(b.monitored_s)}` : "not monitored"}`));
   lines.push("", d.incidents.length ? "Incidents (newest first):" : "No incidents in the last 7 days.");
-  for (const i of d.incidents) lines.push(`  ${when(i.start)} · ${incidentLasted(i)} · ${(i.checks || []).join(", ") || "not recorded"}`);
+  for (const i of d.incidents) lines.push(`  ${when(i.start)} · ${incidentLasted(i)} · ${causeText(i)} · ${failedText(i)}`);
   return lines.join("\n");
 }
 async function loadHistoryReport() {

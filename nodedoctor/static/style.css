@@ -330,6 +330,7 @@ h3.sub { font-size: 0.95rem; color: var(--accent); margin: 14px 0 6px; font-weig
 .histtable th { text-align: left; color: var(--dim); font-weight: 400; padding: 2px 12px 2px 0; }
 .histtable td { padding: 2px 12px 2px 0; vertical-align: top; }
 .histtable tr.fail td { color: var(--fail); }
+.histtable tr.net td { color: var(--dim); }
 
 /* feedback dialog */
 .fbreport { max-height: min(36vh, 260px); white-space: pre-wrap; padding-bottom: 12px; }

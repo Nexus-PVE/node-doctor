@@ -23,7 +23,7 @@ from . import alerts, checks, doctor, metrics, selfupdate, settings, system
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
 UPDATE_DIR = "/var/lib/node-doctor/update"
 UPDATE_UNIT = "/etc/systemd/system/node-doctor-update.path"
@@ -181,10 +181,14 @@ def make_agent_handler(app: "App"):
             return bool(token) and hmac.compare_digest(got, token)
 
         def do_GET(self):  # noqa: N802
-            if self.path.split("?", 1)[0] != "/api/agent/facts":
+            path = self.path.split("?", 1)[0]
+            if path not in ("/api/agent/facts", "/api/agent/report"):
                 return self._send(404, {"error": "not found"})
             if not self._authorised():
                 return self._send(401, {"error": "token required"})
+            if path == "/api/agent/report":
+                tz = self.path.partition("?")[2].partition("tz=")[2].split("&")[0]
+                return self._send(200, app.agent_report(int(tz) if tz.lstrip("-").isdigit() and len(tz) < 6 else 0))
             return self._send(200, app.agent_payload())
 
         def do_POST(self):  # noqa: N802
@@ -432,12 +436,31 @@ class App:
     def agent_payload(self) -> dict:
         return {"version": VERSION, "host": system.host_stats(),
                 "facts": public_facts(system.load_facts(self.cfg.get("facts_file", ""))),
-                "update": self.local_update_state()}
+                "update": self.local_update_state(),
+                "disk_trend": self.store.disk_trend()}
+
+    def agent_report(self, tz_minutes: int = 0) -> dict:
+        """The node's own 7-day history, for a Node Doctor app on another computer."""
+        return self.history_report(tz_minutes, local_only=True)
+
+    def disk_trend(self) -> dict:
+        """Disk forecast: the agent's own (it watches the node all the time) when it has one."""
+        if self.cfg.get("agent_url"):
+            remote = self._remote() or {}
+            if isinstance(remote.get("disk_trend"), dict):
+                return remote["disk_trend"]
+        return self.store.disk_trend()
 
     def check_once(self) -> dict:
-        extra = system.system_checks(self.facts(), disk_warn=self.cfg.get("disk_warn", 85.0),
-                                     expect_inbound=self.cfg.get("expect_inbound", True))
-        report = checks.run_checks(self.cfg, self.fetch, self.probe, extra=extra).to_dict()
+        facts = self.facts()
+        if facts and facts.get("disks"):
+            self.store.add_disks(facts["disks"])
+        extra = system.system_checks(facts, disk_warn=self.cfg.get("disk_warn", 85.0),
+                                     expect_inbound=self.cfg.get("expect_inbound", True),
+                                     disk_trend=self.disk_trend())
+        prev = self.store.latest()
+        report = checks.run_checks(self.cfg, self.fetch, self.probe, extra=extra,
+                                   prev_public=(prev or {}).get("public_ledger")).to_dict()
         self.store.add(report)
         self.alerter.observe(report)
         return report
@@ -492,10 +515,25 @@ class App:
         self._net = (now, out)
         return out
 
-    def history_report(self, tz_minutes: int = 0) -> dict:
-        """tz_minutes: the browser's Date.getTimezoneOffset() (minutes west of UTC)."""
-        off = -60 * max(-14 * 60, min(14 * 60, tz_minutes))
+    def history_report(self, tz_minutes: int = 0, local_only: bool = False) -> dict:
+        """tz_minutes: the browser's Date.getTimezoneOffset() (minutes west of UTC).
+
+        Via an agent, the node's own history is shown when the agent has it (0.6.0+): it runs
+        all the time, while this copy may be closed or asleep. Otherwise this copy's own."""
+        tz_minutes = max(-14 * 60, min(14 * 60, int(tz_minutes)))
+        if self.cfg.get("agent_url") and not local_only:
+            try:
+                out = self.agent_fetch(f"{self.cfg['agent_url']}/api/agent/report?tz={tz_minutes}",
+                                       self.cfg.get("remote_token", ""), 8.0)
+                if isinstance(out, dict) and isinstance(out.get("days"), list) and isinstance(out.get("incidents"), list):
+                    out.update(source="node", node_name=self.cfg.get("node_name", "") or out.get("node_name", ""),
+                               version=VERSION, demo=bool(self.cfg.get("demo")))
+                    return out
+            except Exception:  # noqa: BLE001 - older agent or unreachable: fall back to this copy
+                pass
+        off = -60 * tz_minutes
         out = self.store.report(interval=self.cfg["interval"], utc_offset_s=off)
+        out["source"] = "this copy" if self.cfg.get("agent_url") else "node"
         out.update(version=VERSION, node_name=self.cfg.get("node_name", ""), demo=bool(self.cfg.get("demo")))
         return out
 
