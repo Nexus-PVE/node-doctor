@@ -124,6 +124,8 @@ def _int_range(lo: int, hi: int, what: str):
     return check
 
 
+THEMES = ("default", "dracula", "gruvbox", "nord", "green", "paper")
+
 # env name -> validator. Order is the dialog's order.
 FIELDS = {
     "NODE_NAME": _label,
@@ -137,6 +139,7 @@ FIELDS = {
     "DISK_WARN": _int_range(50, 98, "Disk warning"),
     "ALERT_WEBHOOK_URL": _alert,
     "AUTO_UPDATE": _choice("on", "off"),
+    "THEME": _choice(*THEMES),
 }
 
 
@@ -192,6 +195,7 @@ def public_view(values: Dict[str, str], cfg: dict) -> dict:
         "EXPECT_INBOUND": "on" if cfg.get("expect_inbound", True) else "off",
         "DISK_WARN": str(int(cfg.get("disk_warn", 85))),
         "AUTO_UPDATE": "off",
+        "THEME": cfg.get("theme", "default"),
     }
     cur.update({k: v for k, v in values.items() if k not in SECRET})
     tok = cfg.get("remote_token", "")

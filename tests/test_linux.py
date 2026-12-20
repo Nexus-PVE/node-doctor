@@ -564,6 +564,20 @@ class SettingsTest(unittest.TestCase):
         self.post({"SSH_TARGET": "me@10.0.0.5"})
         self.assertEqual(self.app.ssh_target(), {"target": "me@10.0.0.5", "set": True})
 
+    def test_theme_saved_and_validated(self):
+        self.assertEqual(self.app.status()["theme"], "default")
+        self.assertEqual(self.post({"THEME": "dracula"})[1]["THEME"], "dracula")
+        self.assertEqual(self.app.status()["theme"], "dracula")
+        self.assertEqual(self.post({"THEME": "<script>"})[0], 400)
+        self.assertEqual(self.app.status()["theme"], "dracula")
+        css = (Path(__file__).parent.parent / "nodedoctor" / "static" / "style.css").read_text()
+        html = (Path(__file__).parent.parent / "nodedoctor" / "static" / "index.html").read_text()
+        for t in self.st.THEMES:
+            self.assertIn(f'value="{t}"', html)
+            if t != "default":
+                self.assertIn(f':root[data-theme="{t}"]', css)
+        self.assertEqual(server.load_config({"THEME": "nope"})["theme"], "default")
+
     def test_token_tail_only(self):
         tok = "x" * 28 + "ab12"
         self.post({"AGENT_URL": "http://10.0.0.5:18432", "REMOTE_AGENT_TOKEN": tok})

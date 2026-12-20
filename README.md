@@ -112,6 +112,12 @@ interfaces, so they keep working. Only the Pi Desktop side stores the node's add
 Settings, or better, reserve the IP for the node in your router (DHCP reservation). With an agent
 set, you only enter one address: the node address defaults to the agent's.
 
+## Themes
+
+**Settings › Theme** switches colours and font: Default (dark teal), Dracula, Gruvbox, Nord, Green
+screen and Paper (light). The choice is previewed as you pick it and saved with the other
+settings. Fonts are used only if they are already on your computer; nothing is downloaded.
+
 ## Terminal
 
 Press **Terminal** (or `t`) for a one-click hand-off to your own terminal: **Open in Terminal** opens

@@ -56,6 +56,7 @@ function tick() {
 
 function renderStatus(s) {
   lastStatus = s;
+  if (!$("settings").open) applyTheme(s.theme);
   const r = s.report;
   lastFacts = s.facts;
   mode = s.mode;
@@ -427,6 +428,18 @@ function renderCore(s) {
   list.replaceChildren(...rows);
 }
 
+// Theme: saved in Settings on the server; cached here so the page opens in it without a flash.
+const THEMES = ["default", "dracula", "gruvbox", "nord", "green", "paper"];
+function applyTheme(t) {
+  const name = THEMES.includes(t) ? t : "default";
+  if (name === "default") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = name;
+  try { localStorage.setItem("nd-theme", name); } catch (e) { /* private mode */ }
+}
+try { applyTheme(localStorage.getItem("nd-theme")); } catch (e) { /* private mode */ }
+$("f-THEME").addEventListener("change", (ev) => applyTheme(ev.target.value));
+$("settings").addEventListener("close", () => { if (lastStatus) applyTheme(lastStatus.theme); });
+
 let mode = "container";
 const SECRET_HELP = {
   REMOTE_AGENT_TOKEN: ["Token saved and hidden. Leave the field as it is to keep it, paste a new token to replace it, or type - to remove it.", "Paste the token the installer printed."],
@@ -481,6 +494,7 @@ async function saveSettings(ev) {
       $("settings-error").textContent = d.error || "Could not save.";
       return;
     }
+    if (lastStatus && d.THEME) lastStatus.theme = d.THEME;
     const parts = ["Saved."];
     if (d.REMOTE_AGENT_TOKEN_end && body.REMOTE_AGENT_TOKEN) parts.push(`Agent token ends in …${d.REMOTE_AGENT_TOKEN_end}.`);
     if (d.AGENT_URL) parts.push(`Reading facts from ${d.AGENT_URL}.`);

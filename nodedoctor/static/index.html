@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <title>Linux Node Doctor</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -153,6 +153,17 @@
         <option value="75">75% used</option><option value="80">80% used</option><option value="85">85% used</option><option value="90">90% used</option>
       </select>
       <p class="help"></p>
+
+      <label for="f-THEME">Theme</label>
+      <select id="f-THEME" name="THEME" aria-describedby="h-THEME">
+        <option value="default">Default (dark teal)</option>
+        <option value="dracula">Dracula</option>
+        <option value="gruvbox">Gruvbox</option>
+        <option value="nord">Nord</option>
+        <option value="green">Green screen</option>
+        <option value="paper">Paper (light)</option>
+      </select>
+      <p class="help" id="h-THEME">Colours and font. Previewed as you choose; kept when you press Save.</p>
 
       <label for="f-ALERT_WEBHOOK_URL">Alert link</label>
       <input id="f-ALERT_WEBHOOK_URL" name="ALERT_WEBHOOK_URL" type="password" autocomplete="off" aria-describedby="h-ALERT_WEBHOOK_URL">
