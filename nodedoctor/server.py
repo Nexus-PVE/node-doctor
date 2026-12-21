@@ -20,10 +20,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import alerts, checks, doctor, fleet, metrics, selfupdate, settings, system
-from .store import Store
+from .store import RES_KEYS, Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 STORE_EVERY = 15.0   # seconds between stored samples when checks run faster
 PUBLIC_EVERY = 10.0  # seconds between asks to the public Pi API
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
@@ -200,7 +200,8 @@ def make_agent_handler(app: "App"):
 
         def do_GET(self):  # noqa: N802
             path = self.path.split("?", 1)[0]
-            if path not in ("/api/agent/facts", "/api/agent/report", "/api/agent/summary", "/api/agent/history"):
+            if path not in ("/api/agent/facts", "/api/agent/report", "/api/agent/summary", "/api/agent/history",
+                            "/api/agent/resources"):
                 return self._send(404, {"error": "not found"})
             if not self._authorised():
                 return self._send(401, {"error": "token required"})
@@ -208,6 +209,8 @@ def make_agent_handler(app: "App"):
                 return self._send(200, app.summary())
             if path == "/api/agent/history":
                 return self._send(200, app.history_view(local_only=True))
+            if path == "/api/agent/resources":
+                return self._send(200, app.resources_view(168 if "hours=168" in self.path else 24, local_only=True))
             if path == "/api/agent/report":
                 tz = self.path.partition("?")[2].partition("tz=")[2].split("&")[0]
                 return self._send(200, app.agent_report(int(tz) if tz.lstrip("-").isdigit() and len(tz) < 6 else 0))
@@ -633,6 +636,8 @@ class App:
         facts = self.facts()
         if facts and facts.get("disks"):
             self.store.add_disks(facts["disks"])
+        if not self.cfg.get("agent_url"):   # via an agent the node keeps its own readings
+            self.store.add_resources(self.host(), (facts or {}).get("container"))
         extra = system.system_checks(facts, disk_warn=self.cfg.get("disk_warn", 85.0),
                                      expect_inbound=self.cfg.get("expect_inbound", True),
                                      disk_trend=self.disk_trend())
@@ -801,6 +806,37 @@ class App:
         out.update(version=VERSION, node_name=self.cfg.get("node_name", ""), demo=bool(self.cfg.get("demo")))
         return out
 
+    def resources_view(self, hours: int = 24, local_only: bool = False) -> dict:
+        """Load, memory, swap and container use over 24 hours or 7 days, for the Trends window.
+        Via an agent the node's own readings are shown (0.9.1+); this copy keeps none of its own
+        for another machine."""
+        hours = 168 if hours == 168 else 24
+        host = self.host() or {}
+        out = None
+        if self.cfg.get("agent_url") and not local_only:
+            try:
+                got = self.agent_fetch(f"{self.cfg['agent_url']}/api/agent/resources?hours={hours}",
+                                       self.cfg.get("remote_token", ""), 8.0)
+                if isinstance(got, dict) and isinstance(got.get("series"), list) and isinstance(got.get("summary"), dict):
+                    num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None  # noqa: E731
+                    out = {"hours": hours, "now": time.time(), "span_s": int(num(got.get("span_s")) or 0),
+                           "series": [dict({"t": p["t"]}, **{k: num(p.get(k)) for k in RES_KEYS})
+                                      for p in got["series"][:400] if isinstance(p, dict) and num(p.get("t")) is not None],
+                           "summary": {k: {f: num(v.get(f)) for f in ("avg", "max", "now")}
+                                       for k, v in got["summary"].items() if k in RES_KEYS and isinstance(v, dict)},
+                           "per_day": {k: num(v) for k, v in (got.get("per_day") or {}).items() if k in ("mem", "swap")}
+                           if isinstance(got.get("per_day"), dict) else {}}
+            except Exception:  # noqa: BLE001 - older agent or unreachable
+                out = None
+            if out is None:
+                return {"hours": hours, "now": time.time(), "series": [], "summary": {}, "per_day": {}, "span_s": 0,
+                        "cpus": host.get("cpus"), "node_name": self.cfg.get("node_name", ""),
+                        "error": "The Linux node does not send resource readings yet: update Node Doctor on the node to 0.9.1 or newer."}
+        if out is None:
+            out = self.store.resources(hours)
+        out.update(cpus=host.get("cpus"), node_name=self.cfg.get("node_name", ""), demo=bool(self.cfg.get("demo")))
+        return out
+
     def diagnose(self) -> dict:
         report = self._last_report or self.store.latest() or self.check_once()
         up = self.store.uptime()
@@ -858,6 +894,8 @@ def make_handler(app: App):
                 return self._json(app.network())
             if path == "/api/nodes":
                 return self._json(app.nodes_view())
+            if path == "/api/resources":
+                return self._json(app.resources_view(168 if "hours=168" in self.path else 24))
             if path == "/api/report":
                 tz = self.path.partition("?")[2].partition("tz=")[2].split("&")[0]
                 return self._json(app.history_report(int(tz) if tz.lstrip("-").isdigit() and len(tz) < 6 else 0))

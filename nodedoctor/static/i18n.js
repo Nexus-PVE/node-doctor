@@ -172,6 +172,22 @@ const I18N = (() => {
     "connection lost · retrying": "mất kết nối · đang thử lại", "check failed · retrying": "kiểm tra lỗi · đang thử lại",
     "slow answer · retrying": "phản hồi chậm · đang thử lại", "live · checking...": "live · đang kiểm tra...",
 
+    // 0.9.1: Trends
+    "trends": "xu hướng", "Trends": "Xu hướng", "24 hours": "24 giờ", "7 days": "7 ngày", "Period": "Khoảng thời gian",
+    "average": "trung bình", "peak": "cao nhất", "memory": "RAM", "container CPU": "CPU của container",
+    "container memory": "RAM của container",
+    "Load, memory and container use over 24 hours and 7 days (u)": "Tải, RAM và mức dùng của container trong 24 giờ và 7 ngày (u)",
+    "How busy the node's machine has been. One reading every 5 minutes, kept for 7 days on the node. Numbers only.":
+      "Máy chạy node bận đến mức nào. Mỗi 5 phút ghi một lần, lưu 7 ngày trên node. Chỉ lưu con số.",
+    "No readings yet. The first one is taken within 5 minutes; a chart needs two.":
+      "Chưa có số liệu. Lần ghi đầu tiên diễn ra trong vòng 5 phút; biểu đồ cần ít nhất hai lần ghi.",
+    "processes wanting the CPU; steady above the core count means the machine is too busy":
+      "số tiến trình đang chờ CPU; nếu thường xuyên cao hơn số core thì máy đang quá tải",
+    "100% is one full core": "100% là trọn một core",
+    "If that keeps up, restart the node's container at a quiet time or give the machine more memory.":
+      "Nếu tiếp diễn, hãy khởi động lại container của node vào lúc vắng hoặc tăng RAM cho máy.",
+    "The Linux node does not send resource readings yet: update Node Doctor on the node to 0.9.1 or newer.":
+      "Node Linux chưa gửi số liệu tài nguyên: hãy cập nhật Node Doctor trên node lên 0.9.1 hoặc mới hơn.",
     // 0.9.0: strip, events, History
     "no failures or warnings": "không lỗi, không cảnh báo", "no warnings": "không cảnh báo",
     "all checks OK": "tất cả mục kiểm tra OK", "the node gave no ledger": "node không trả về ledger",
@@ -356,6 +372,11 @@ const I18N = (() => {
       (m, a, r, e, sv) => `${a} đang chạy${r ? `, đã khởi động lại ${r} lần` : ""}${e ? `, ${e} dòng lỗi trong 10 phút` : ""}${sv ? `; ${sv} service đang chạy` : ""}.`],
     [/^Can't reach it \((\w+)\)\.$/, "Không kết nối được ($1)."],
     [/^Version (\S+)\. Could not check for a newer one \(offline, or UPDATE_CHECK=off\)\.$/, "Phiên bản $1. Chưa kiểm tra được bản mới (offline, hoặc UPDATE_CHECK=off)."],
+    // 0.9.1: Trends
+    [/^load \((\d+) cores?\)$/, "tải ($1 core)"],
+    [/^(Memory|Swap) use is rising about ([\d.]+) points a day\.$/, (m, a, b) => `Mức dùng ${a === "Memory" ? "RAM" : "swap"} đang tăng khoảng ${b} điểm phần trăm mỗi ngày.`],
+    [/^(load|memory|swap|container CPU|container memory): now (\S+), average (\S+), peak (\S+)$/,
+      (m, a, b, c, d) => `${tr(a)}: hiện tại ${b}, trung bình ${c}, cao nhất ${d}`],
     // 0.9.0. A replacement may be a function; tr() translates a part that is itself listed.
     [/^uptime ([\d.]+)% of 24 h$/, "uptime $1% trong 24 giờ"],
     [/^uptime ([\d.]+)% since monitoring started$/, "uptime $1% từ lúc bắt đầu giám sát"],

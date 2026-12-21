@@ -126,6 +126,15 @@ def seed_history(store: Store, now: float) -> None:
     for h in range(7 * 24, 0, -1):
         store.add_disks([{"path": "/var/lib/docker/volumes/mainnet", "total": 512e9, "free": 201e9 + h * 0.075e9},
                          {"path": "/", "total": 64e9, "free": 31e9}], now=now - h * 3600)
+    # Resource readings: a daily rhythm, memory creeping up a little each day.
+    for i in range(7 * 288, 0, -1):
+        t = now - i * 300
+        day = math.sin(i / 288 * 2 * math.pi)
+        store.add_resources({"load": [round(0.9 + 0.5 * day + 0.3 * abs(math.sin(i / 11)), 2)],
+                             "mem_used_pct": round(71.3 - i * 0.004 + 2 * day, 1),
+                             "swap_used_pct": round(27.9 - i * 0.002, 1)},
+                            {"cpu_pct": round(22 + 9 * day + 6 * abs(math.sin(i / 7)), 1), "mem_pct": round(67.9 - i * 0.003, 1)},
+                            now=t, every=0)
     for i in range(24 * 60, 0, -1):
         t = now - i * 60
         lag = 1 + int(2 * abs(math.sin(i / 37)))
@@ -145,6 +154,11 @@ class DemoApp(App):
         s["host"] = {"hostname": "pi-node-01", "os": "Debian 13", "kernel": "6.12.48+deb13-amd64", "cpus": 4, "load": [0.82, 0.74, 0.69], "uptime_s": 3 * 86400 + 7 * 3600,
                      "mem_total": 16.7e9, "mem_used_pct": 71.3, "swap_total": 4.3e9, "swap_used_pct": 27.9}
         return s
+
+    def resources_view(self, hours: int = 24, local_only: bool = False) -> dict:
+        v = super().resources_view(hours, local_only)
+        v["cpus"] = 4
+        return v
 
     def nodes_view(self) -> dict:
         v = super().nodes_view()

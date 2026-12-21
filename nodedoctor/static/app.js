@@ -646,6 +646,91 @@ function openHistory() {
   $("history-close").focus();
   loadHistoryReport();
 }
+// Trends: load, memory, swap and the node container's CPU and memory over 24 hours or 7 days.
+const TREND = [
+  { key: "load", title: "load", unit: "", note: "processes wanting the CPU; steady above the core count means the machine is too busy" },
+  { key: "mem", title: "memory", unit: "%", top: 100, warn: 90 },
+  { key: "swap", title: "swap", unit: "%", top: 100, warn: 60 },
+  { key: "ccpu", title: "container CPU", unit: "%", note: "100% is one full core" },
+  { key: "cmem", title: "container memory", unit: "%", top: 100, warn: 90 },
+];
+let trendHours = 24;
+function trendChart(box, pts, key, t0, t1, top, mark) {
+  const W = 320, H = 92, L = 30, R = 6, T = 6, B = 15;
+  const max = top || Math.max(1, mark || 0, ...pts.map((p) => p[key])) * 1.1;
+  const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R), y = (v) => T + (1 - Math.min(v, max) / max) * (H - T - B);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none" });
+  const add = (tag, a, text) => { const n = svgEl(tag, a, text); svg.append(n); return n; };
+  const fmt = (v) => (max >= 10 ? Math.round(v) : v.toFixed(1));
+  for (const v of [0, max / 2, max]) {
+    add("line", { class: "grid-l", x1: L, y1: y(v), x2: W - R, y2: y(v) });
+    add("text", { x: L - 4, y: y(v) + 4, "text-anchor": "end" }, fmt(v));
+  }
+  const days = (t1 - t0) > 86400 * 2;
+  for (let k = 0; k <= 2; k++) {
+    const t = t0 + (k * (t1 - t0)) / 2;
+    const label = k === 2 ? "now" : days ? new Date(t * 1000).toLocaleDateString(LOC(), { day: "numeric", month: "short" }) : hhmm(t);
+    add("text", { x: x(t), y: H - 3, "text-anchor": k === 0 ? "start" : k === 2 ? "end" : "middle" }, I18N.t(label));
+  }
+  if (mark && mark <= max) add("line", { class: "thr", x1: L, y1: y(mark), x2: W - R, y2: y(mark) });
+  // A gap in the readings (Node Doctor was off) breaks the line instead of drawing across it.
+  const gap = ((t1 - t0) / 288) * 3.5;
+  let d = "";
+  pts.forEach((p, i) => { d += `${i && p.t - pts[i - 1].t <= gap ? "L" : "M"}${x(p.t).toFixed(1)},${y(p[key]).toFixed(1)}`; });
+  add("path", { class: "line", d });
+  box.replaceChildren(svg);
+}
+function renderTrends(d) {
+  $("tr-error").hidden = !d.error;
+  $("tr-error").textContent = d.error || "";
+  $("tr-node").textContent = d.node_name ? `· ${d.node_name}` : "";
+  $("tr-24").setAttribute("aria-selected", String(trendHours === 24));
+  $("tr-168").setAttribute("aria-selected", String(trendHours === 168));
+  const grid = $("tr-charts");
+  grid.replaceChildren();
+  const series = d.series || [], t1 = d.now || Date.now() / 1000, t0 = t1 - trendHours * 3600;
+  let shown = 0;
+  for (const m of TREND) {
+    const pts = series.filter((p) => typeof p[m.key] === "number");
+    const sum = (d.summary || {})[m.key];
+    if (pts.length < 2 || !sum) continue;
+    shown += 1;
+    const mark = m.key === "load" ? d.cpus : m.warn;
+    const high = mark && sum.max >= mark;
+    const card = el("div", { class: "trcard" });
+    const line = el("p");
+    const val = (v) => `${m.unit ? Math.round(v) : v.toFixed(2)}${m.unit}`;
+    const stat = (name, v, cls) => { const s = el("span", { class: "nowrap" }); s.append(`${I18N.t(name)} `, el("b", cls ? { class: cls } : {}, val(v))); return s; };
+    line.append(stat("now", sum.now), " · ", stat("average", sum.avg), " · ", stat("peak", sum.max, high ? "warn" : ""));
+    const box = el("div", { class: "chart", role: "img",
+      "aria-label": `${m.title}: now ${val(sum.now)}, average ${val(sum.avg)}, peak ${val(sum.max)}` });
+    card.append(el("h3", {}, m.key === "load" && d.cpus ? `load (${plural(d.cpus, "core")})` : m.title), line, box);
+    if (m.note) card.title = m.note;
+    grid.append(card);
+    trendChart(box, pts, m.key, t0, t1, m.top, mark);
+  }
+  $("tr-empty").hidden = !!d.error || shown > 0;
+  const notes = [];
+  const pd = d.per_day || {};
+  if (typeof pd.mem === "number" && pd.mem >= 1) notes.push(`Memory use is rising about ${pd.mem.toFixed(1)} points a day.`);
+  if (typeof pd.swap === "number" && pd.swap >= 1) notes.push(`Swap use is rising about ${pd.swap.toFixed(1)} points a day.`);
+  if (notes.length) notes.push("If that keeps up, restart the node's container at a quiet time or give the machine more memory.");
+  $("tr-note").replaceChildren(...notes.flatMap((n) => [el("span", {}, n), document.createTextNode(" ")]));
+}
+async function loadTrends() {
+  try { renderTrends(await getJSON(`api/resources?hours=${trendHours}`)); }
+  catch (e) { renderTrends({ error: "Node Doctor did not answer. Close and try again." }); }
+}
+function openTrends() {
+  if ($("trends").open) return;
+  $("trends").showModal();
+  $("trends-close").focus();
+  loadTrends();
+}
+$("open-trends").addEventListener("click", openTrends);
+$("trends-close").addEventListener("click", () => $("trends").close());
+$("tr-24").addEventListener("click", () => { trendHours = 24; loadTrends(); });
+$("tr-168").addEventListener("click", () => { trendHours = 168; loadTrends(); });
 $("open-history").addEventListener("click", openHistory);
 $("history-close").addEventListener("click", () => $("history").close());
 $("hist-copy").addEventListener("click", async () => {
@@ -1004,6 +1089,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "g" && grafanaLink(lastStatus)) { e.preventDefault(); openGrafana(); }
   if (e.key === "n") { e.preventDefault(); openNetwork(); }
   if (e.key === "h") { e.preventDefault(); openHistory(); }
+  if (e.key === "u") { e.preventDefault(); openTrends(); }
   if (e.key === "t") { e.preventDefault(); openTerminal(); }
   if (e.key === "s") { e.preventDefault(); openSettings(); }
   if (e.key === "r") recheck();

@@ -235,6 +235,14 @@ history (from the agent, 0.6.0 or newer), so it is complete even when your compu
 From 0.9.0 the 24 h strip, the uptime figure, the chart and the events on the main page come from
 the node as well (the node must run 0.9.0 too; with an older node they come from this copy).
 
+**Trends (0.9.1).** Press **trends** in the system panel (key `u`) for how busy the node's machine
+has been over the last 24 hours or 7 days: load against the number of cores, memory, swap, and the
+node container's CPU and memory, each with its current, average and peak value. Node Doctor takes
+one reading every 5 minutes and keeps 7 days. When memory or swap use has been climbing by a point
+or more a day for at least two days, the window says so. The readings need the native Linux install
+(they come from `/proc` and the read-only helper). The Pi Desktop copy shows the Linux node's own
+readings; the node must run 0.9.1 or newer.
+
 **Network stalls.** When the public network has not closed a ledger for over a minute and Node
 Doctor has itself watched its ledger number stand still for a minute, Sync shows a warning saying the whole network has stopped,
 not your node. Such stalls are listed in History but not counted as downtime.

@@ -65,7 +65,7 @@
   </section>
 
   <section class="panel p-system" aria-labelledby="t-system">
-    <h2 class="ptitle" id="t-system">system</h2>
+    <h2 class="ptitle" id="t-system">system <button id="open-trends" type="button" class="linkbtn" title="Load, memory and container use over 24 hours and 7 days (u)" aria-haspopup="dialog">trends</button></h2>
     <div id="system" class="meters"></div>
   </section>
 
@@ -311,6 +311,21 @@
   <p class="help small">The buttons open GitHub in your browser with the report filled in. You need a free GitHub account. Never post your agent token, wallet phrase or node seed.</p>
   <div class="actions">
     <button type="button" id="feedback-close">Close</button>
+  </div>
+</dialog>
+<dialog id="trends" aria-labelledby="trends-title">
+  <h2 id="trends-title">Trends <span id="tr-node" class="dim small"></span></h2>
+  <p class="dim small">How busy the node's machine has been. One reading every 5 minutes, kept for 7 days on the node. Numbers only.</p>
+  <div class="tabs trtabs" role="group" aria-label="Period">
+    <button type="button" id="tr-24" role="tab" aria-selected="true">24 hours</button>
+    <button type="button" id="tr-168" role="tab" aria-selected="false">7 days</button>
+  </div>
+  <p id="tr-error" class="error" role="alert" hidden></p>
+  <p id="tr-empty" class="dim" hidden>No readings yet. The first one is taken within 5 minutes; a chart needs two.</p>
+  <div id="tr-charts" class="trgrid"></div>
+  <p id="tr-note" class="dim small"></p>
+  <div class="actions">
+    <button type="button" id="trends-close" class="primary">Close</button>
   </div>
 </dialog>
 <dialog id="history" aria-labelledby="history-title">

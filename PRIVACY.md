@@ -19,7 +19,7 @@ sign-in and no server of its own.
 It never asks for, reads or stores your seed phrase, passphrase, wallet keys or node files. The SoloHost sandbox does not let it read your computer's files.
 
 ## What it stores
-Check results (ledger numbers, scores, check statuses and which checks were behind a warning) and free disk space readings for the last 7 days, your settings, and the list of nodes you added, in the app's own Docker volume or in `/var/lib/node-doctor` on Linux. Uninstalling with `--purge` deletes them.
+Check results (ledger numbers, scores, check statuses and which checks were behind a warning) free disk space readings, and one reading every 5 minutes of load, memory, swap and the node container's CPU and memory use (numbers only), for the last 7 days, your settings, and the list of nodes you added, in the app's own Docker volume or in `/var/lib/node-doctor` on Linux. Uninstalling with `--purge` deletes them.
 
 ## What it sends, and only if you choose to
 - **Agent mode (Linux):** the node's health facts listed above, its check summary and its 7-day history are served on your LAN to a Node Doctor app that presents your agent token.
