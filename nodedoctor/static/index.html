@@ -14,7 +14,7 @@
   <button id="upd-tag" type="button" class="tag newver" hidden title="A newer version is available. Open Settings to update.">update</button>
   <span class="sep" aria-hidden="true">│</span>
   <span id="where" class="tag where" title="Which copy of Node Doctor this page belongs to"></span>
-  <span id="host" class="dim">host --</span>
+  <span id="host" class="dim" data-i18n-skip>host --</span>
   <span class="sep" aria-hidden="true">│</span>
   <span id="node" class="dim">node --</span>
   <span id="demo" class="tag warn" hidden>DEMO DATA</span>
@@ -118,7 +118,15 @@
   <form id="settings-form" method="dialog" novalidate>
     <h2 id="settings-title">Settings</h2>
     <p class="dim small">Tell Node Doctor about your Linux node. Saved on this machine only.</p>
-    <div class="fields">
+    <div class="tabs" role="tablist" aria-label="Settings sections">
+      <button type="button" role="tab" id="tab-node" aria-controls="tp-node" aria-selected="true">Node</button>
+      <button type="button" role="tab" id="tab-monitor" aria-controls="tp-monitor" aria-selected="false" tabindex="-1">Monitoring</button>
+      <button type="button" role="tab" id="tab-alerts" aria-controls="tp-alerts" aria-selected="false" tabindex="-1">Alerts</button>
+      <button type="button" role="tab" id="tab-look" aria-controls="tp-look" aria-selected="false" tabindex="-1">Appearance</button>
+      <button type="button" role="tab" id="tab-update" aria-controls="tp-update" aria-selected="false" tabindex="-1">Update</button>
+    </div>
+    <div class="tabpanel" id="tp-node" role="tabpanel" aria-labelledby="tab-node">
+      <div class="fields">
       <label for="f-NODE_NAME">Node name</label>
       <input id="f-NODE_NAME" name="NODE_NAME" maxlength="40" autocomplete="off" placeholder="my-pi-node" aria-describedby="h-NODE_NAME">
       <p class="help" id="h-NODE_NAME">Shown in the top bar. Handy if you run more than one node.</p>
@@ -144,6 +152,10 @@
       <input id="f-SSH_TARGET" name="SSH_TARGET" autocomplete="off" spellcheck="false" placeholder="user@192.168.1.20 or an ssh alias" aria-describedby="h-SSH_TARGET">
       <p class="help" id="h-SSH_TARGET">Used by the Terminal button. Empty = the node address. An alias from your ~/.ssh/config works too.</p>
 
+      </div>
+    </div>
+    <div class="tabpanel" id="tp-monitor" role="tabpanel" aria-labelledby="tab-monitor" hidden>
+      <div class="fields">
       <label for="f-CHECK_INTERVAL">Check every</label>
       <select id="f-CHECK_INTERVAL" name="CHECK_INTERVAL" aria-describedby="h-CHECK_INTERVAL">
         <option value="3">3 seconds (live)</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option>
@@ -163,39 +175,11 @@
       </select>
       <p class="help"></p>
 
-      <label for="f-THEME">Theme</label>
-      <select id="f-THEME" name="THEME" aria-describedby="h-THEME">
-        <option value="default">Default (dark teal)</option>
-        <option value="dracula">Dracula</option>
-        <option value="gruvbox">Gruvbox</option>
-        <option value="nord">Nord</option>
-        <option value="green">Green screen</option>
-        <option value="paper">Paper (light)</option>
-      </select>
-      <p class="help" id="h-THEME">Colours and font. Previewed as you choose; kept when you press Save.</p>
-
-      <label for="f-ALERT_WEBHOOK_URL">Alert link</label>
-      <input id="f-ALERT_WEBHOOK_URL" name="ALERT_WEBHOOK_URL" type="password" autocomplete="off" aria-describedby="h-ALERT_WEBHOOK_URL">
-      <p class="help" id="h-ALERT_WEBHOOK_URL"></p>
-
-      <label for="f-WEEKLY_SUMMARY">Weekly summary</label>
-      <select id="f-WEEKLY_SUMMARY" name="WEEKLY_SUMMARY" aria-describedby="h-WEEKLY_SUMMARY">
-        <option value="off">Off</option>
-        <option value="on">On: Monday 09:00 to the alert link</option>
-      </select>
-      <p class="help" id="h-WEEKLY_SUMMARY">Uptime, problems and Pi network pauses of the last 7 days. Uses this machine's clock.</p>
-
       <label for="f-GRAFANA_URL">Grafana link</label>
       <input id="f-GRAFANA_URL" name="GRAFANA_URL" type="url" placeholder="found by itself (leave empty)" aria-describedby="h-GRAFANA_URL">
       <p class="help" id="h-GRAFANA_URL">Leave empty: when Grafana answers on port 3000 of the Node address, the Grafana button at the bottom of the page appears by itself. <span id="grafana-found"></span> Fill in only for Grafana somewhere else.</p>
 
-      <span></span>
-      <div class="actions left">
-        <button type="button" id="alert-test">Send test alert</button>
-        <span id="alert-status" class="dim small" role="status"></span>
       </div>
-      <p class="help">Tests the saved link. Press Save first if you just changed it.</p>
-    </div>
     <section class="update" aria-labelledby="maint-title">
       <h3 class="sub" id="maint-title">Maintenance mode</h3>
       <p id="maint-line" class="small">Off.</p>
@@ -213,6 +197,63 @@
       </div>
       <p class="help">Pauses down/recovered alerts while you work on the node. Checks keep running and stay visible, but this time is not counted in uptime or incidents.</p>
     </section>
+    </div>
+    <div class="tabpanel" id="tp-alerts" role="tabpanel" aria-labelledby="tab-alerts" hidden>
+      <div class="fields">
+      <label for="f-ALERT_WEBHOOK_URL">Alert link</label>
+      <input id="f-ALERT_WEBHOOK_URL" name="ALERT_WEBHOOK_URL" type="password" autocomplete="off" aria-describedby="h-ALERT_WEBHOOK_URL">
+      <p class="help" id="h-ALERT_WEBHOOK_URL"></p>
+
+      <label for="f-WEEKLY_SUMMARY">Weekly summary</label>
+      <select id="f-WEEKLY_SUMMARY" name="WEEKLY_SUMMARY" aria-describedby="h-WEEKLY_SUMMARY">
+        <option value="off">Off</option>
+        <option value="on">On: Monday 09:00 to the alert link</option>
+      </select>
+      <p class="help" id="h-WEEKLY_SUMMARY">Uptime, problems and Pi network pauses of the last 7 days. Uses this machine's clock.</p>
+
+      <span></span>
+      <div class="actions left">
+        <button type="button" id="alert-test">Send test alert</button>
+        <span id="alert-status" class="dim small" role="status"></span>
+      </div>
+      <p class="help">Tests the saved link. Press Save first if you just changed it.</p>
+      </div>
+    </div>
+    <div class="tabpanel" id="tp-look" role="tabpanel" aria-labelledby="tab-look" hidden>
+      <div class="fields">
+      <label for="f-THEME">Theme</label>
+      <select id="f-THEME" name="THEME" aria-describedby="h-THEME">
+        <option value="default">Default (dark teal)</option>
+        <option value="dracula">Dracula</option>
+        <option value="gruvbox">Gruvbox</option>
+        <option value="nord">Nord</option>
+        <option value="green">Green screen</option>
+        <option value="paper">Paper (light)</option>
+      </select>
+      <p class="help" id="h-THEME">Colours. Previewed as you choose; kept when you press Save.</p>
+
+
+      <label for="f-FONT">Font</label>
+      <select id="f-FONT" name="FONT" aria-describedby="h-FONT">
+        <option value="hermes">Hermes (the theme's own font)</option>
+        <option value="system">System (Mac: SF Pro, Windows: Segoe UI)</option>
+        <option value="system-mono">System monospace (Mac: SF Mono, Windows: Cascadia Mono)</option>
+        <option value="jetbrains">JetBrains Mono (JetBrains IDEs)</option>
+        <option value="cascadia">Cascadia Code (Windows Terminal)</option>
+        <option value="plex">IBM Plex Mono (IBM)</option>
+        <option value="source">Source Code Pro (Adobe)</option>
+      </select>
+      <p class="help" id="h-FONT">Hermes keeps the original look. The four named fonts come with Linux Node Doctor, so they look the same on every computer.</p>
+
+      <label for="f-UI_LANGUAGE">Language</label>
+      <select id="f-UI_LANGUAGE" name="UI_LANGUAGE" aria-describedby="h-UI_LANGUAGE">
+        <option value="en">English</option>
+        <option value="vi">Tiếng Việt</option>
+      </select>
+      <p class="help" id="h-UI_LANGUAGE">Language of this page. Applied when you press Save.</p>
+      </div>
+    </div>
+    <div class="tabpanel" id="tp-update" role="tabpanel" aria-labelledby="tab-update" hidden>
     <section class="update" aria-labelledby="upd-title">
       <h3 class="sub" id="upd-title">Software update</h3>
       <p id="upd-line" class="small">Checking for a new version...</p>
@@ -230,6 +271,7 @@
         <span id="upd-status" class="dim small" role="status"></span>
       </div>
     </section>
+    </div>
     <p id="settings-error" class="error" role="alert"></p>
     <div class="actions">
       <button type="button" id="settings-cancel">Cancel</button>
@@ -334,6 +376,7 @@
     <button type="button" id="nodes-close" class="primary">Close</button>
   </div>
 </dialog>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -23,7 +23,7 @@ from . import alerts, checks, doctor, fleet, metrics, selfupdate, settings, syst
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.7.3"
+VERSION = "0.8.0"
 STORE_EVERY = 15.0   # seconds between stored samples when checks run faster
 PUBLIC_EVERY = 10.0  # seconds between asks to the public Pi API
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
@@ -142,6 +142,8 @@ def load_config(env: dict | None = None, resolve: bool | None = None) -> dict:
         "ssh_target": e.get("SSH_TARGET", "").strip(),
         "grafana_url": e.get("GRAFANA_URL", "").strip(),
         "theme": e.get("THEME", "default") if e.get("THEME") in settings.THEMES else "default",
+        "font": e.get("FONT", "hermes") if e.get("FONT") in settings.FONTS else "hermes",
+        "lang": e.get("UI_LANGUAGE", "en") if e.get("UI_LANGUAGE") in settings.LANGS else "en",
         "node_host": node_typed,
         "container_name": e.get("CONTAINER_NAME", "").strip(),
         "expect_inbound": e.get("EXPECT_INBOUND", "on") != "off",
@@ -372,7 +374,7 @@ class App:
 
     LIVE_KEYS = ("horizon_url", "history_url", "peer_host", "interval", "alert_url", "weekly", "grafana_url", "agent_url",
                  "remote_token", "node_name", "ssh_target", "node_host", "container_name", "expect_inbound", "disk_warn",
-                 "theme")
+                 "theme", "font", "lang")
 
     def settings_view(self) -> dict:
         return settings.public_view(settings.load(self.cfg["data_dir"]), self.cfg)
@@ -672,6 +674,8 @@ class App:
                 "node_name": self.cfg.get("node_name", ""),
                 "ssh": self.ssh_target(),
                 "theme": self.cfg.get("theme", "default"),
+                "font": self.cfg.get("font", "hermes"),
+                "lang": self.cfg.get("lang", "en"),
                 "maintenance": self.maintenance(),
                 "grafana": self.grafana(),
                 "mode": self.mode(),

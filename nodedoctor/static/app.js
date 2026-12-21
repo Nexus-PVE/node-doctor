@@ -62,7 +62,8 @@ function tick() {
 
 function renderStatus(s) {
   lastStatus = s;
-  if (!$("settings").open) applyTheme(s.theme);
+  if (!$("settings").open) { applyTheme(s.theme); applyFont(s.font); }
+  if (s.lang && s.lang !== I18N.lang && I18N.set(s.lang)) { location.reload(); return; }
   const r = s.report;
   lastFacts = s.facts;
   mode = s.mode;
@@ -699,7 +700,66 @@ function applyTheme(t) {
 }
 try { applyTheme(localStorage.getItem("nd-theme")); } catch (e) { /* private mode */ }
 $("f-THEME").addEventListener("change", (ev) => applyTheme(ev.target.value));
-$("settings").addEventListener("close", () => { if (lastStatus) applyTheme(lastStatus.theme); });
+
+// Font: "hermes" = the theme's own font (no data-font). Cached like the theme.
+const FONTS = ["hermes", "system", "system-mono", "jetbrains", "cascadia", "plex", "source"];
+function applyFont(f) {
+  const name = FONTS.includes(f) ? f : "hermes";
+  if (name === "hermes") delete document.documentElement.dataset.font;
+  else document.documentElement.dataset.font = name;
+  try { localStorage.setItem("nd-font", name); } catch (e) { /* private mode */ }
+}
+try { applyFont(localStorage.getItem("nd-font")); } catch (e) { /* private mode */ }
+$("f-FONT").addEventListener("change", (ev) => applyFont(ev.target.value));
+$("settings").addEventListener("close", () => { if (lastStatus) { applyTheme(lastStatus.theme); applyFont(lastStatus.font); } });
+
+// Settings tabs (WAI-ARIA tabs pattern: arrow keys move between tabs, Home/End jump).
+const TABS = [...document.querySelectorAll('#settings [role="tab"]')];
+function showTab(tab, focus) {
+  for (const t of TABS) {
+    const on = t === tab;
+    t.setAttribute("aria-selected", on ? "true" : "false");
+    t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute("aria-controls")).hidden = !on;
+  }
+  if (focus) tab.focus();
+}
+function showTabOf(el) {
+  const panel = el && el.closest('[role="tabpanel"]');
+  const tab = panel && TABS.find((t) => t.getAttribute("aria-controls") === panel.id);
+  if (tab) showTab(tab, false);
+}
+for (const t of TABS) {
+  t.addEventListener("click", () => showTab(t, false));
+  t.addEventListener("keydown", (e) => {
+    const i = TABS.indexOf(t);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    showTab(TABS[(next + TABS.length) % TABS.length], true);
+  });
+}
+// All tabs get the height of the tallest one (up to what the window allows), so the dialog
+// doesn't jump in size when switching tabs.
+function sizeTabs() {
+  const panels = TABS.map((t) => $(t.getAttribute("aria-controls")));
+  const shown = panels.find((p) => !p.hidden);
+  for (const p of panels) p.style.height = "";
+  let tallest = 0;
+  for (const p of panels) { p.hidden = false; tallest = Math.max(tallest, p.scrollHeight); p.hidden = p !== shown; }
+  const dlg = $("settings");
+  const room = window.innerHeight - 24 - (dlg.offsetHeight - shown.offsetHeight);
+  const h = Math.max(120, Math.min(tallest, room));
+  for (const p of panels) p.style.height = `${h}px`;
+}
+window.addEventListener("resize", () => { if ($("settings").open) sizeTabs(); });
+// A save error names a field: open the tab that holds it.
+function showTabForError(msg) {
+  for (const lab of document.querySelectorAll("#settings-form label[for]")) {
+    const name = lab.textContent.trim();
+    if (name && msg.toLowerCase().includes(name.toLowerCase())) { showTabOf(lab); return; }
+  }
+}
 
 let mode = "container";
 const SECRET_HELP = {
@@ -733,8 +793,11 @@ async function openSettings(focusId) {
     const found = g.auto ? grafanaLink(lastStatus) : "";
     $("grafana-found").textContent = !g.auto ? "" : found ? `Found now: ${found}.` : "Not found on port 3000 of the Node address right now.";
     loadUpdate();
+    const target = typeof focusId === "string" ? $(focusId) : null;
+    if (target) showTabOf(target); else showTab(TABS[0], false);
     dlg.showModal();
-    $(typeof focusId === "string" ? focusId : "f-NODE_NAME").focus();
+    sizeTabs();
+    (target || TABS[0]).focus();
   } catch (e) {
     setLive("lost", "could not load settings");
   }
@@ -756,19 +819,23 @@ async function saveSettings(ev) {
     const d = await r.json();
     if (!r.ok) {
       $("settings-error").textContent = d.error || "Could not save.";
+      showTabForError(d.error || "");
       return;
     }
     if (lastStatus && d.THEME) lastStatus.theme = d.THEME;
+    if (lastStatus && d.FONT) lastStatus.font = d.FONT;
+    const langChanged = d.UI_LANGUAGE && d.UI_LANGUAGE !== I18N.lang;
     const parts = ["Saved."];
     if (d.REMOTE_AGENT_TOKEN_end && body.REMOTE_AGENT_TOKEN) parts.push(`Agent token ends in …${d.REMOTE_AGENT_TOKEN_end}.`);
     if (d.AGENT_URL) parts.push(`Reading facts from ${d.AGENT_URL}.`);
     const msg = $("settings-error");
     msg.classList.add("ok-msg");
-    msg.textContent = parts.join(" ");
+    msg.textContent = parts.map((p) => I18N.translate(p) || p).join(" ");
     await new Promise((r) => setTimeout(r, 1200));
     msg.classList.remove("ok-msg");
     msg.textContent = "";
     $("settings").close();
+    if (langChanged && I18N.set(d.UI_LANGUAGE)) { location.reload(); return; }
     await recheck();
   } catch (e) {
     $("settings-error").textContent = "Could not save. Is Node Doctor still running?";

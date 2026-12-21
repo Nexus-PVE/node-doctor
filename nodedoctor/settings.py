@@ -139,6 +139,9 @@ def _int_range(lo: int, hi: int, what: str):
 
 
 THEMES = ("default", "dracula", "gruvbox", "nord", "green", "paper")
+# "hermes" = the font that comes with the theme (the original look).
+FONTS = ("hermes", "system", "system-mono", "jetbrains", "cascadia", "plex", "source")
+LANGS = ("en", "vi")
 
 # env name -> validator. Order is the dialog's order.
 FIELDS = {
@@ -156,6 +159,8 @@ FIELDS = {
     "GRAFANA_URL": _web_url,
     "AUTO_UPDATE": _choice("on", "off"),
     "THEME": _choice(*THEMES),
+    "FONT": _choice(*FONTS),
+    "UI_LANGUAGE": _choice(*LANGS),
 }
 
 
@@ -214,6 +219,8 @@ def public_view(values: Dict[str, str], cfg: dict) -> dict:
         "WEEKLY_SUMMARY": "on" if cfg.get("weekly") else "off",
         "GRAFANA_URL": cfg.get("grafana_url", ""),
         "THEME": cfg.get("theme", "default"),
+        "FONT": cfg.get("font", "hermes"),
+        "UI_LANGUAGE": cfg.get("lang", "en"),
     }
     cur.update({k: v for k, v in values.items() if k not in SECRET})
     tok = cfg.get("remote_token", "")
