@@ -80,8 +80,15 @@ class VietnameseTest(unittest.TestCase):
     def test_samples(self):
         got = self.run_js("console.log(JSON.stringify(['Settings','1 ledger behind','all 10 checks OK · healthy 98.9% of 24 h',"
                           "'my-node-name','  Save  '].map(s=>I18N.translate(s))))")
-        self.assertEqual(got, ["Cài đặt", "chậm 1 sổ cái", "cả 10 mục kiểm tra đều OK · khỏe 98.9% trong 24 giờ",
+        self.assertEqual(got, ["Cài đặt", "chậm 1 ledger", "10/10 mục kiểm tra OK · ổn định 98.9% trong 24 giờ",
                                None, "  Lưu  "])
+
+    def test_english_page_never_shows_vietnamese(self):
+        # t() is what app.js uses for text it builds itself (e.g. "Saved." after Save).
+        got = self.run_js("console.log(JSON.stringify([I18N.lang, I18N.t('Saved.'), I18N.t('Agent token ends in …ab12.')]))")
+        self.assertEqual(got, ["en", "Saved.", "Agent token ends in …ab12."])
+        app = (STATIC / "app.js").read_text()
+        self.assertNotIn("I18N.translate(", app)
 
 
 if __name__ == "__main__":
