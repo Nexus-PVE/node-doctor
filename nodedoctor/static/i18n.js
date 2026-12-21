@@ -218,6 +218,8 @@ const I18N = (() => {
     [/^(\d+) incidents?$/, "$1 sự cố"],
     [/^Agent token ends in …(\S+)\.$/, "Token agent kết thúc bằng …$1."],
     [/^Reading facts from (\S+)\.$/, "Đang lấy dữ liệu từ $1."],
+    [/^Last checkpoint ([\d,]+), up to date \(([\d,]+) ledgers? behind the node\)\.$/, "Checkpoint mới nhất $1, đang cập nhật (chậm $2 ledger so với node)."],
+    [/^Not publishing: last checkpoint ([\d,]+) is ([\d,]+) ledgers \((\d+) checkpoints\) behind the node\.$/, "Ngừng publish: checkpoint mới nhất $1 chậm $2 ledger ($3 checkpoint) so với node."],
   ];
 
 

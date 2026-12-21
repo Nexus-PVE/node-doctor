@@ -335,7 +335,7 @@ run `sudo node-doctor report` and send it with the install problem form ([Feedba
 | Sync | Node ledger vs public Pi mainnet ledger | OK at 10 ledgers behind or fewer, fail above 60 |
 | Peer port | TCP connect to 31402 | Closed means the node cannot reach other nodes |
 | Node API | Horizon root on 31401 | Most accurate ledger |
-| History archive | `/.well-known/stellar-history.json` on 31403 | Fallback ledger (moves every 64 ledgers) |
+| History archive | `/.well-known/stellar-history.json` on 31403 | Still publishing? Warns when the last checkpoint is 3 or more checkpoints (192 ledgers) behind the node's own ledger. Also the fallback ledger when Horizon is off |
 | Ports | TCP connect to 31400-31409 | Shows which answer |
 | Node container | Docker, via the helper | Stopped, unhealthy, killed for memory, restarts, error lines |
 | Disk space | Root and the node's data volume | Warn at 85%, fail at 95% |

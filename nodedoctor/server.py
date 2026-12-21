@@ -23,7 +23,7 @@ from . import alerts, checks, doctor, fleet, metrics, selfupdate, settings, syst
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.8.1"
+VERSION = "0.8.2"
 STORE_EVERY = 15.0   # seconds between stored samples when checks run faster
 PUBLIC_EVERY = 10.0  # seconds between asks to the public Pi API
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"

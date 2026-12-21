@@ -68,6 +68,8 @@ def render(status: dict) -> str:
     metric("quorum_lag_milliseconds", "How far this node is behind its quorum.", [({}, q.get("lag_ms"))])
     metric("ledger_apply_milliseconds", "Median time the node takes to apply a ledger.", [({}, core.get("apply_ms"))])
     metric("history_publish_failures", "History archive publish failures since the node started.", [({}, core.get("publish_fail"))])
+    metric("history_archive_lag_ledgers", "Ledgers the history archive's last checkpoint is behind the node (a checkpoint is 64 ledgers).",
+           [({}, info.get("archive_behind"))])
     metric("upgrade_pending", "1 when this node has a protocol upgrade scheduled.", [({}, core.get("upgrade_pending"))])
     metric("process_running", "1 when the process inside the node container is running.",
            [({"process": k}, v == "RUNNING") for k, v in sorted((facts.get("procs") or {}).items())][:12])

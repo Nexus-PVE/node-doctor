@@ -31,7 +31,8 @@ RULES = {
         "warn": ["Optional: turn on Horizon in Pi Desktop's node settings for exact ledger readings."],
     },
     "history": {
-        "warn": ["Optional: the history archive is off or unreachable; this does not affect rewards."],
+        "warn": ["Optional: the history archive is off, unreachable or no longer publishing; this does not affect rewards.",
+                 "Optional: if it says 'Not publishing', restarting the node's container usually brings it back within one checkpoint (64 ledgers)."],
     },
     "container": {
         "fail": ["On the node, run: sudo docker ps -a  (is the Pi Node container listed and Up?)",

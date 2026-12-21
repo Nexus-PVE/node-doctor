@@ -195,6 +195,25 @@ def check_history(url: str, fetch: Fetch, timeout: float) -> tuple[Check, int | 
     return Check("history", "History archive", OK, f"Last checkpoint {cur:,}", cur), cur
 
 
+CHECKPOINT = 64          # stellar-core publishes one history checkpoint every 64 ledgers
+ARCHIVE_STALE = 3 * CHECKPOINT
+
+
+def history_fresh(check: Check, checkpoint: int | None, node_ledger: int | None) -> tuple[Check, int | None]:
+    """Is the archive still publishing? Its last checkpoint is compared with the node's own
+    ledger, so a node that is itself behind the network does not make the archive look stale."""
+    if check.status != OK or checkpoint is None or node_ledger is None:
+        return check, None
+    behind = max(0, node_ledger - checkpoint)
+    if behind < ARCHIVE_STALE:
+        return Check(check.id, check.label, OK,
+                     f"Last checkpoint {checkpoint:,}, up to date ({_ledgers(behind)} behind the node).",
+                     check.value), behind
+    return Check(check.id, check.label, WARN,
+                 f"Not publishing: last checkpoint {checkpoint:,} is {behind:,} ledgers "
+                 f"({behind // CHECKPOINT} checkpoints) behind the node.", check.value), behind
+
+
 def check_peer_port(host: str, port: int, probe: Probe, timeout: float) -> Check:
     if not host:
         return Check("peer", "Peer port", UNKNOWN, "Not configured.")
@@ -358,6 +377,7 @@ def run_checks(cfg: dict, fetch: Fetch = fetch_json, probe: Probe = tcp_open, no
     p_check = check_peer_port(peer_host, int(cfg.get("peer_port", 31402)), probe, timeout)
     pub_check, pub_ledger = check_public(cfg.get("public_url", ""), fetch_, timeout)
 
+    a_check, archive_behind = history_fresh(a_check, a_ledger, h_ledger)
     local = h_ledger if h_ledger is not None else a_ledger
     s_check, lag = check_sync(local, pub_ledger, local_is_checkpoint=h_ledger is None)
     # Nothing on the node's address answered at all: almost always a wrong address
@@ -386,6 +406,8 @@ def run_checks(cfg: dict, fetch: Fetch = fetch_json, probe: Probe = tcp_open, no
     info = node_info(seen.get(root_url), seen.get(pub_url), time.time())
     if stall:
         info["network_stall_s"] = stall
+    if archive_behind is not None:
+        info["archive_behind"] = archive_behind
     info.update(core_peers(cfg.get("core_admin_url", ""), fetch, timeout))
     if cfg.get("port_scan", True) and not unreachable:
         info["ports"] = scan_ports(peer_host, probe, min(timeout, 1.5))
