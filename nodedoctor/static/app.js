@@ -830,7 +830,7 @@ async function saveSettings(ev) {
     if (d.AGENT_URL) parts.push(`Reading facts from ${d.AGENT_URL}.`);
     const msg = $("settings-error");
     msg.classList.add("ok-msg");
-    msg.textContent = parts.map((p) => I18N.translate(p) || p).join(" ");
+    msg.textContent = parts.map((p) => I18N.t(p)).join(" ");
     await new Promise((r) => setTimeout(r, 1200));
     msg.classList.remove("ok-msg");
     msg.textContent = "";
