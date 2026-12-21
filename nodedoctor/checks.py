@@ -30,6 +30,11 @@ LAG_FAIL = 60
 # The network closes a ledger about every 5 s. No new ledger for this long, network-wide, is a stall.
 STALL_S = 60
 
+# Checks that decide a failing level (and so alerts and uptime), and the optional extras that
+# never change the level by themselves.
+CORE_CHECKS = ("sync", "peer", "container", "disk")
+OPTIONAL_CHECKS = ("horizon", "history", "public")
+
 USER_AGENT = "NodeDoctor/0.2"
 
 NOT_REACHABLE = "Not reachable"
@@ -272,13 +277,33 @@ def score_checks(checks: list[Check]) -> tuple[int, str]:
             continue
         total += w
         got += w * {OK: 1.0, WARN: 0.5, FAIL: 0.0}[c.status]
-        if c.id in ("sync", "peer", "container", "disk") and _SEVERITY[c.status] > _SEVERITY[worst]:
+        if c.id in CORE_CHECKS and _SEVERITY[c.status] > _SEVERITY[worst]:
             worst = c.status
     if total == 0:
         return 0, UNKNOWN
     score = round(100 * got / total)
-    level = worst if worst != OK else (OK if score >= 80 else WARN)
-    return score, level
+    if worst != OK:
+        return score, worst
+    # No core check is unhappy. Any other problem that is not one of the optional extras still
+    # means "needs a look", so the headline never says healthy next to a [WARN] or [FAIL] row.
+    # (A failing optional check counts too: Horizon fails only when the node can't follow the
+    # network's protocol.)
+    other = any(c.status == FAIL or (c.status == WARN and c.id not in OPTIONAL_CHECKS) for c in checks)
+    return score, (WARN if other or score < 80 else OK)
+
+
+def why(checks: list, level: str, stall: bool = False) -> str:
+    """Ids of the checks behind a warn or fail level, for the events list ('' when ok)."""
+    if level not in (WARN, FAIL):
+        return ""
+    def pick(status: str, ids=None) -> list:
+        return [c["id"] for c in checks if isinstance(c, dict) and c.get("status") == status
+                and (ids is None or c.get("id") in ids)
+                and (status == FAIL or c.get("id") not in OPTIONAL_CHECKS)]
+    got = pick(FAIL, CORE_CHECKS) if level == FAIL else (pick(WARN, CORE_CHECKS) or pick(FAIL) + pick(WARN))
+    if stall and level == WARN:
+        got = ["stall"]
+    return ",".join(got[:4])
 
 
 def _iso_ts(ts: Any) -> float | None:
@@ -347,22 +372,29 @@ def scan_ports(host: str, probe: Probe, timeout: float, first: int = 31400, last
     return {str(p): bool(r) for p, r in zip(ports, res)}
 
 
-def network_stall(public_root: Any, prev_public: int | None, now: float) -> int | None:
+def network_stall(public_root: Any, prev_public: int | None, now: float,
+                  same_s: float | None = None) -> int | None:
     """Seconds the whole network has gone without a new ledger, or None when it is closing them.
 
     Needs two signs, so a wrong clock on this computer alone can't raise it: the public API's
-    latest ledger is old, and its ledger number has not moved since the previous check."""
+    latest ledger is old, and this app has itself watched that ledger number stand still for
+    STALL_S seconds (`same_s`, measured here, so it does not depend on the clock being right).
+    Checks that run every few seconds, or an answer served from the 10 s cache, would
+    otherwise see "no progress since the previous check" all the time."""
     if not isinstance(public_root, dict):
         return None
     age = _iso_age(public_root.get("history_latest_ledger_closed_at"), now)
     led = _int(public_root.get("history_latest_ledger")) or _int(public_root.get("core_latest_ledger"))
-    if age is None or age < STALL_S or (prev_public is not None and led is not None and led != prev_public):
+    if age is None or age < STALL_S or led is None or prev_public is None or led != prev_public:
+        return None
+    if same_s is not None and same_s < STALL_S:
         return None
     return age
 
 
 def run_checks(cfg: dict, fetch: Fetch = fetch_json, probe: Probe = tcp_open, now: float | None = None,
-               extra: list[Check] | None = None, prev_public: int | None = None) -> Report:
+               extra: list[Check] | None = None, prev_public: int | None = None,
+               public_same_s: float | None = None) -> Report:
     timeout = float(cfg.get("timeout", 4.0))
     seen: dict[str, Any] = {}
 
@@ -395,7 +427,7 @@ def run_checks(cfg: dict, fetch: Fetch = fetch_json, probe: Probe = tcp_open, no
     root_url = cfg.get("horizon_url", "").rstrip("/") + "/"
     pub_url = cfg.get("public_url", "").rstrip("/") + "/"
     h_check = protocol_ready(h_check, seen.get(root_url), seen.get(pub_url))
-    stall = network_stall(seen.get(pub_url), prev_public, time.time())
+    stall = network_stall(seen.get(pub_url), prev_public, time.time(), public_same_s)
     if stall and not unreachable and s_check.status != FAIL:
         s_check = Check("sync", "Sync", WARN,
                         f"The whole Pi network has not closed a ledger for {stall // 60} min. Your node is "

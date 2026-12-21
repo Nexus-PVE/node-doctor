@@ -85,8 +85,9 @@ sudo node-doctor uninstall --purge     # remove everything, settings included (l
 
 ### Agent mode: Linux node + Pi Desktop on another computer
 
-`sudo ./linux/install.sh --agent` also opens a second, read-only endpoint on port 18432. It serves only
-the host and container facts, and only to callers with the token the installer prints once.
+`sudo ./linux/install.sh --agent` also opens a second endpoint on port 18432. It serves the node's
+health facts, its check summary and its history, and only to callers with the token the installer
+prints once.
 Allow it from your PC only, for example `sudo ufw allow from 192.168.1.30 to any port 18432 proto tcp`.
 
 In Pi Desktop, install Node Doctor from SoloHost and set:
@@ -95,7 +96,9 @@ In Pi Desktop, install Node Doctor from SoloHost and set:
 - **Linux node agent**: `http://192.168.1.20:18432`
 - **Agent token**: the token from the installer
 
-The token travels in plain HTTP on your LAN. It only unlocks read-only health facts, never control.
+The token travels in plain HTTP on your LAN. It unlocks the node's health facts and history, and it
+can ask the node to update Node Doctor itself to the latest official release (the **Update now**
+button). It cannot control the node, run commands or change settings. Keep it private.
 
 ### Several nodes on one page
 
@@ -214,15 +217,26 @@ its text into the
 
 ### History
 
+**Uptime and warnings are two different numbers.** Uptime is the share of checks without a
+*failure*. Time spent with a *warning* (for example the node a few dozen ledgers behind) does not
+lower uptime, so it is shown next to it: under the 24 h strip ("failing 4 min · warnings 2.1 h"), in
+History for 24 hours, 7 days and each day, and in the weekly summary, each with the checks that
+caused it. Events name the check behind every change of level.
+
+A failure seen for the first time is checked once more after 1.5 seconds before it is recorded,
+so one missed answer does not become an incident.
+
 Press **7-day history** under the health strip (key `h`) for uptime over the last 24 hours and
 7 days, a bar per day, and the list of incidents: when each started, how long it lasted and which
 checks failed, and whether the cause was your node or the whole Pi network. Time when Node Doctor
 itself was not running is shown as not monitored, never as healthy. **Copy report** gives the same as
 plain text to share. The history is kept for 7 days. The Pi Desktop copy shows the Linux node's own
 history (from the agent, 0.6.0 or newer), so it is complete even when your computer was asleep.
+From 0.9.0 the 24 h strip, the uptime figure, the chart and the events on the main page come from
+the node as well (the node must run 0.9.0 too; with an older node they come from this copy).
 
-**Network stalls.** When the public network has not closed a ledger for over a minute and its ledger
-number has not moved since the last check, Sync shows a warning saying the whole network has stopped,
+**Network stalls.** When the public network has not closed a ledger for over a minute and Node
+Doctor has itself watched its ledger number stand still for a minute, Sync shows a warning saying the whole network has stopped,
 not your node. Such stalls are listed in History but not counted as downtime.
 
 **Disk forecast.** Node Doctor notes free space every 10 minutes. After 12 hours of data the Disk
@@ -341,6 +355,14 @@ run `sudo node-doctor report` and send it with the install problem form ([Feedba
 | Disk space | Root and the node's data volume | Warn at 85%, fail at 95% |
 | Clock sync | `timedatectl` | A drifting clock stops consensus |
 | Peer connections | `pi-node status` (authenticated peers), else open TCP connections | Open connections include peers still connecting, so they run higher |
+| Consensus | The node's own view of its validators, via the helper | Warns when some are missing or slow, fails when too few agree to close ledgers |
+| Pi mainnet | Public Pi API | The reference ledger. Unknown (not a failure) when it cannot be reached |
+
+**Health level.** Sync, Peer port, Node container and Disk space decide it: one of them failing
+means **problem**, one of them warning means **needs a look**. A warning from any other check
+(Consensus, Peer connections, Clock sync) also means **needs a look**. Node API, History archive
+and Pi mainnet are optional: a warning there is listed but the node still counts as healthy;
+a failure there (the node cannot follow the network's protocol) means **needs a look**.
 
 **The page, top to bottom:** health score and 24 h strip, the check list and the system panel
 (OS and kernel on top, then load, memory, swap, disks, clock, uptime); the 24 h sync-lag chart and recent
@@ -357,6 +379,9 @@ most people.
 - Read-only. Nothing in Node Doctor starts, stops or changes the node, the container or the firewall.
 - It never asks for, reads or stores a seed phrase, passphrase or wallet key, and never reads the
   node's data folder.
+- The one thing it can change is itself: **Update now** installs a newer official release of Node
+  Doctor. The agent token can ask a node for that same update and nothing else.
+- Check now and Ask doctor, like saving settings, are accepted only from the dashboard page itself.
 - The AI doctor (optional) receives only the check results. The API key stays in your settings.
 - Standard library only: no third-party Python packages.
 - See [SECURITY.md](SECURITY.md) to report a problem.
@@ -381,6 +406,21 @@ most people.
 | `GRAFANA_URL` | empty | http(s) address of your Grafana. Empty: the Grafana button appears when Grafana answers on port 3000 of the Node address |
 | `PUBLIC_HORIZON_URL` | `https://api.mainnet.minepi.com` | Public reference ledger |
 | `CORE_PEERS` | on | Linux helper: peer, consensus and service details read inside the node container (set `off` to disable) |
+| `NODE_NAME` | empty | Name shown in the top bar, in alerts and on the Nodes page (up to 40 characters) |
+| `EXPECT_INBOUND` | `on` | `off` when your connection cannot accept incoming peers (no port forwarding, CGNAT): stops that warning |
+| `DISK_WARN` | `85` | Disk use in percent at which Disk space warns (50 to 98); it fails at 95 |
+| `CHECK_TIMEOUT` | `4` | Seconds to wait for each answer from the node |
+| `SSH_TARGET` | empty | `user@address` or an ssh alias for the command shown in Terminal |
+| `THEME` | `default` | `default`, `dracula`, `gruvbox`, `nord`, `green` or `paper` |
+| `UPDATE_CHECK` | on | `off` stops the 6-hourly look for a newer version |
+| `AUTO_UPDATE` | `off` | Native install: `on` installs new releases daily without asking |
+| `HOST_STATS` | `on` native, `off` in Docker | Load, memory, swap and uptime of the machine |
+| `PINODE_STATUS` | on | Linux helper: `off` skips reading `pi-node status` |
+| `NODE_HORIZON_URL`, `NODE_HISTORY_URL`, `NODE_PEER_HOST`, `NODE_PEER_PORT` | from `NODE_HOST` | Only if the node's ports are not the standard 31401 to 31403 |
+| `DATA_DIR` | `/var/lib/node-doctor/data` native | Where history and saved settings live |
+
+Settings saved on the page apply at once; no restart is needed. Values in the env file are the
+starting point and are overridden by what you save on the page.
 
 ## Develop
 
@@ -390,7 +430,8 @@ DEMO=on DATA_DIR=/tmp/nd BIND=127.0.0.1 PORT=18431 python3 -m nodedoctor.server 
 ```
 
 The UI is plain HTML, CSS and JavaScript in `nodedoctor/static/` and fits a 1280x800 screen
-without scrolling. Keys: `r` recheck, `d` ask the doctor. See [CONTRIBUTING.md](CONTRIBUTING.md).
+without scrolling. Keys: `r` check now, `d` ask the doctor, `h` history, `m` nodes, `n` network,
+`t` terminal, `s` settings, `f` feedback, `g` Grafana (when found). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The Docker image `ghcr.io/nexus-pve/node-doctor` (amd64 and arm64) is built by CI on a manual run
 with a version number.

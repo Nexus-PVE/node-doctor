@@ -171,17 +171,266 @@ const I18N = (() => {
     "Node Doctor did not answer. Retrying.": "Node Doctor không phản hồi. Đang thử lại.",
     "connection lost · retrying": "mất kết nối · đang thử lại", "check failed · retrying": "kiểm tra lỗi · đang thử lại",
     "slow answer · retrying": "phản hồi chậm · đang thử lại", "live · checking...": "live · đang kiểm tra...",
+
+    // 0.9.0: strip, events, History
+    "no failures or warnings": "không lỗi, không cảnh báo", "no warnings": "không cảnh báo",
+    "all checks OK": "tất cả mục kiểm tra OK", "the node gave no ledger": "node không trả về ledger",
+    "Pi network paused": "mạng Pi tạm ngưng", "last 24 h": "24 giờ qua", "last 7 days": "7 ngày qua",
+    "today": "hôm nay", "now": "hiện tại", "nothing": "không có", "not monitored": "không giám sát",
+    "whole network stopped closing ledgers": "toàn mạng ngừng đóng ledger", "not recorded": "không ghi nhận",
+    "The doctor could not answer right now.": "Hiện chưa chẩn đoán được. Hãy thử lại sau.",
+    "Thinking...": "Đang phân tích...",
+    // the doctor's advice (nodedoctor/doctor.py); commands stay as typed
+    "Check that the node's container is running: sudo docker ps  (or look at the node in Pi Desktop).":
+      "Kiểm tra container của node có đang chạy không: sudo docker ps  (hoặc xem node trong Pi Desktop).",
+    "Restart it: sudo docker restart <container name>": "Khởi động lại: sudo docker restart <container name>",
+    "Restart it: sudo docker restart <container name>. A large gap can take hours to catch up.":
+      "Khởi động lại: sudo docker restart <container name>. Nếu chậm nhiều ledger, node có thể mất vài giờ để bắt kịp.",
+    "Forward TCP ports 31400 to 31409 on your router to the node's machine.":
+      "Trên router, forward các cổng TCP 31400 đến 31409 về máy chạy node.",
+    "Allow those ports in the node's firewall: sudo ufw allow 31400:31409/tcp":
+      "Mở các cổng đó trên firewall của node: sudo ufw allow 31400:31409/tcp",
+    "If your router has a 'full-cone NAT' or similar setting, check it is not rewriting traffic.":
+      "Nếu router có tùy chọn 'full-cone NAT' hoặc tương tự, kiểm tra để chắc nó không ghi đè lưu lượng mạng.",
+    "Remove unused Docker images: sudo docker image prune  (keeps images in use)":
+      "Xóa các Docker image không dùng: sudo docker image prune  (image đang dùng được giữ lại)",
+    "Give the node 10 to 15 minutes; a short lag after a restart is normal.":
+      "Chờ node 10 đến 15 phút; chậm một chút sau khi khởi động lại là bình thường.",
+    "If the lag keeps growing, restart the node's container: sudo docker restart <container name>":
+      "Nếu độ trễ tiếp tục tăng, khởi động lại container của node: sudo docker restart <container name>",
+    "Check that the clock is set automatically: timedatectl. A wrong clock stops syncing.":
+      "Kiểm tra thời gian hệ thống có được đặt tự động không: timedatectl. Sai giờ sẽ làm node ngừng đồng bộ.",
+    "Make sure the disk is not full: df -h": "Đảm bảo ổ đĩa chưa đầy: df -h",
+    "Optional: turn on Horizon in the node's settings for exact ledger readings.":
+      "Tùy chọn: bật Horizon trong cấu hình node để có số ledger chính xác.",
+    "Update the node's container to the latest Pi Node release: the Pi network runs a newer protocol than this node supports, so the node can no longer follow it.":
+      "Cập nhật container của node lên bản Pi Node mới nhất: mạng Pi đang chạy protocol mới hơn mức node này hỗ trợ, nên node không còn theo kịp mạng.",
+    "Optional: the history archive is off, unreachable or no longer publishing; this does not affect rewards.":
+      "Tùy chọn: History archive đang tắt, không truy cập được hoặc đã ngừng publish; việc này không ảnh hưởng đến phần thưởng.",
+    "Optional: if it says 'Not publishing', restarting the node's container usually brings it back within one checkpoint (64 ledgers).":
+      "Tùy chọn: nếu hiện 'Ngừng publish', khởi động lại container của node thường giúp khôi phục trong vòng một checkpoint (64 ledger).",
+    "On the node, run: sudo docker ps -a  (is the Pi Node container listed and Up?)":
+      "Trên node, chạy: sudo docker ps -a  (container Pi Node có trong danh sách và đang Up không?)",
+    "Start it again: sudo docker start <container name>": "Khởi động lại container: sudo docker start <container name>",
+    "Read why it stopped: sudo docker logs --tail 50 <container name>": "Xem lý do container dừng: sudo docker logs --tail 50 <container name>",
+    "If it was killed for memory, give the machine more RAM or swap.": "Nếu bị kill vì thiếu bộ nhớ, hãy tăng RAM hoặc swap cho máy.",
+    "The container restarted several times or reports unhealthy. Read the cause: sudo docker logs --tail 100 <container name>":
+      "Container đã khởi động lại nhiều lần hoặc báo unhealthy. Xem nguyên nhân: sudo docker logs --tail 100 <container name>",
+    "Check disk space and memory; both are common causes of restarts.":
+      "Kiểm tra dung lượng ổ đĩa và bộ nhớ; đây là hai nguyên nhân thường gặp khiến container khởi động lại.",
+    "Node Doctor's helper on the node is not delivering data. Check it: systemctl status node-doctor-collect.timer":
+      "Helper của Node Doctor trên node không gửi dữ liệu. Kiểm tra: systemctl status node-doctor-collect.timer",
+    "See what Node Doctor itself reports: sudo node-doctor report": "Xem Node Doctor tự báo cáo gì: sudo node-doctor report",
+    "Some validators your node listens to are missing or slow. Ledgers still close and this usually passes by itself.":
+      "Một số validator mà node đang lắng nghe bị thiếu hoặc chậm. Ledger vẫn được đóng và tình trạng này thường tự hết.",
+    "If the Pi mainnet check is OK, the network is moving and the problem is on this node: check its internet connection and its peer connections.":
+      "Nếu mục Pi mainnet vẫn OK thì mạng vẫn chạy và vấn đề nằm ở node này: kiểm tra kết nối internet và kết nối peer của node.",
+    "If it has not recovered after 15 minutes, restart the node's container: sudo docker restart <container name>":
+      "Nếu sau 15 phút vẫn chưa phục hồi, khởi động lại container của node: sudo docker restart <container name>",
+    "Disk is filling up. See what uses space: sudo du -xh --max-depth=1 / | sort -h | tail":
+      "Ổ đĩa đang đầy dần. Xem thư mục nào chiếm dung lượng: sudo du -xh --max-depth=1 / | sort -h | tail",
+    "Disk is almost full; the node can stop or corrupt its database. Free space now.":
+      "Ổ đĩa gần đầy; node có thể dừng hoặc hỏng database. Hãy giải phóng dung lượng ngay.",
+    "Consider a larger disk for the node's data folder.": "Cân nhắc dùng ổ đĩa lớn hơn cho thư mục dữ liệu của node.",
+    "If your internet provider does not allow incoming connections, choose \"Not expected\" in Settings › Monitoring › Incoming connections.":
+      "Nếu nhà mạng không cho phép kết nối inbound, chọn \"Không\" trong Cài đặt › Giám sát › Kết nối inbound.",
+    "Turn on automatic time: sudo timedatectl set-ntp true": "Bật đồng bộ thời gian tự động: sudo timedatectl set-ntp true",
+    "Check it worked: timedatectl  (look for 'System clock synchronized: yes')":
+      "Kiểm tra lại: timedatectl  (tìm dòng 'System clock synchronized: yes')",
+    "Check that the node is running on its computer: sudo docker ps on a Linux node, or look in Pi Desktop.":
+      "Kiểm tra node có đang chạy trên máy của nó không: sudo docker ps trên node Linux, hoặc xem trong Pi Desktop.",
+    "In Settings › Node, set Node address to that computer's local IP address (for example 192.168.1.20). 127.0.0.1 and host.docker.internal only work when the node runs on this computer.":
+      "Trong Cài đặt › Node, nhập Địa chỉ node là IP nội bộ của máy đó (ví dụ 192.168.1.20). 127.0.0.1 và host.docker.internal chỉ dùng được khi node chạy trên chính máy này.",
+    "Press Save, then Check now. No restart is needed.": "Bấm Lưu, rồi bấm Kiểm tra. Không cần khởi động lại.",
+    "If the node is on another computer, allow TCP ports 31401 to 31403 in that computer's firewall.":
+      "Nếu node nằm trên máy khác, hãy mở các cổng TCP 31401 đến 31403 trên firewall của máy đó.",
+    "Do not restart the node: it is waiting with every other node and continues by itself when the network does.":
+      "Đừng khởi động lại node: node đang chờ cùng tất cả node khác và sẽ tự chạy tiếp khi mạng hoạt động lại.",
+    "Nothing needs fixing on your side. This panel returns to normal when ledgers close again.":
+      "Bạn không cần sửa gì. Bảng này sẽ trở lại bình thường khi ledger được đóng tiếp.",
+    "The whole Pi network has stopped closing ledgers for a moment. Your node is waiting with everyone else; this is not a problem on your side.":
+      "Toàn mạng Pi đang tạm ngừng đóng ledger. Node của bạn đang chờ cùng mọi node khác; đây không phải lỗi phía bạn.",
+    // check details (nodedoctor/checks.py, system.py)
+    "Not configured.": "Chưa cấu hình.", "Not reachable": "Không truy cập được", "No answer": "Không có phản hồi", "Answered, but reported no ledger.": "Có phản hồi nhưng không trả về ledger.",
+    "Public API reported no ledger.": "API công khai không trả về ledger.",
+    "The node reported no ledger, so it is offline or still starting.": "Node không trả về ledger: node đang offline hoặc vẫn đang khởi động.",
+    "No public reference to compare with.": "Không có ledger tham chiếu của mạng để so sánh.",
+    "The node hears no validators yet.": "Node chưa nghe được validator nào.",
+    "No peer connections. The node cannot talk to the network.": "Không có kết nối peer. Node không liên lạc được với mạng.",
+    "System clock is synced (NTP).": "Thời gian hệ thống đã đồng bộ (NTP).",
+    "System clock is not synced. A drifting clock can stop the node from agreeing with the network; enable NTP (timedatectl set-ntp true).":
+      "Thời gian hệ thống chưa đồng bộ. Lệch giờ có thể khiến node không đồng thuận được với mạng; hãy bật NTP (timedatectl set-ntp true).",
+    "Docker is not available to the helper.": "Helper không truy cập được Docker.",
+    "No Pi Node container found. Set CONTAINER_NAME in /etc/node-doctor/node-doctor.env.":
+      "Không tìm thấy container Pi Node. Đặt CONTAINER_NAME trong /etc/node-doctor/node-doctor.env.",
+    "Container not found.": "Không tìm thấy container.",
+    "The node did not answer on its local admin port.": "Node không phản hồi trên cổng admin nội bộ.",
+    // messages from the server
+    "Save an alert link first.": "Hãy lưu URL cảnh báo trước.", "Sent. Check your phone.": "Đã gửi. Hãy kiểm tra điện thoại.",
+    "Could not send. Check the link (Telegram needs ?chat_id=...) and this machine's internet access.":
+      "Không gửi được. Kiểm tra URL (Telegram cần ?chat_id=...) và kết nối internet của máy này.",
+    "Could not start the update on the node.": "Không bắt đầu được việc cập nhật trên node.",
+    "Enter the Node address (the Linux node's IP) too. The token is only used to talk to the agent on that machine.":
+      "Hãy nhập cả Địa chỉ node (IP của node Linux). Token chỉ dùng để kết nối với agent trên máy đó.",
+    "No node address is set. Open Settings.": "Chưa có địa chỉ node. Hãy mở Cài đặt.",
+    "Node address must be an IP address or a host name, e.g. 192.168.1.20": "Địa chỉ node phải là địa chỉ IP hoặc host name, ví dụ 192.168.1.20",
+    "Agent address: the node's IP, e.g. 192.168.1.20 (port 18432 is added for you)": "Địa chỉ agent: IP của node, ví dụ 192.168.1.20 (cổng 18432 được tự thêm)",
+    "Alert link must start with https://": "URL cảnh báo phải bắt đầu bằng https://",
+    "Telegram link: add ?chat_id=YOUR_CHAT_ID after /sendMessage": "URL Telegram: thêm ?chat_id=YOUR_CHAT_ID sau /sendMessage",
+    "Grafana link: a web address such as http://<node IP>:3000": "URL Grafana: một địa chỉ web như http://<node IP>:3000",
+    "Node name: up to 40 characters": "Tên node: tối đa 40 ký tự",
+    "SSH login: user@address or an ssh alias, e.g. kenneth@192.168.1.20": "Tài khoản SSH: user@address hoặc một ssh alias, ví dụ kenneth@192.168.1.20",
+    "Container name: letters, digits, dot, dash or underscore": "Tên container: chỉ gồm chữ, số, dấu chấm, gạch ngang hoặc gạch dưới",
+    "Enter the node's address, e.g. 192.168.1.20": "Nhập địa chỉ của node, ví dụ 192.168.1.20",
+    "Paste the node's AGENT_TOKEN (from /etc/node-doctor/node-doctor.env on that node)": "Dán AGENT_TOKEN của node (trong /etc/node-doctor/node-doctor.env trên node đó)",
+    "That node is already in the list": "Node này đã có trong danh sách", "No answer in time.": "Không phản hồi kịp thời.",
+    "Could not save.": "Không lưu được.",
+
+    "Not available yet. Install the Node Doctor agent on your Linux node, then click Connect to your Linux node (or Settings › Linux node agent).":
+      "Chưa có dữ liệu. Hãy cài agent Node Doctor trên node Linux, rồi bấm Kết nối tới node Linux (hoặc Cài đặt › Agent của node Linux).",
+    "Host facts are switched off (HOST_STATS).": "Thông tin máy chủ đang tắt (HOST_STATS).",
+    "The agent sent no host facts.": "Agent không gửi thông tin máy chủ.",
+    // Network and Terminal dialogs
+    "ledger every": "chu kỳ ledger", "transactions": "giao dịch", "operations": "operation", "ledger capacity": "dung lượng ledger",
+    "fees": "phí", "validators": "validator", "this node": "node này", "wider quorum": "quorum mở rộng",
+    "smart contracts": "smart contract", "ledger apply": "apply ledger", "history archive": "History archive",
+    "peer traffic": "lưu lượng peer", "connected": "đã kết nối", "versions": "phiên bản", "quality": "chất lượng",
+    "core state": "trạng thái core", "all groups overlap (safe)": "mọi nhóm đều giao nhau (an toàn)",
+    "groups do not overlap": "các nhóm không giao nhau", "node unreachable": "không kết nối được node", "not scanned": "chưa quét",
+    "Connect the Node Doctor agent on your Linux node (Settings) to see consensus details.":
+      "Kết nối agent Node Doctor trên node Linux (trong Cài đặt) để xem chi tiết consensus.",
+    "Connect the Node Doctor agent on your Linux node (Settings) to see peer details.":
+      "Kết nối agent Node Doctor trên node Linux (trong Cài đặt) để xem chi tiết peer.",
+    "Not available yet (node container not running, or CORE_PEERS=off).": "Chưa có dữ liệu (container của node không chạy, hoặc CORE_PEERS=off).",
+    "Using the node address. Set your SSH login in Settings (e.g. you@192.168.1.20). Open in Terminal works on macOS and most Linux desktops; on Windows, copy the command into PowerShell.":
+      "Đang dùng địa chỉ node. Hãy đặt Tài khoản SSH trong Cài đặt (ví dụ you@192.168.1.20). Nút Mở trong Terminal dùng được trên macOS và phần lớn Linux desktop; trên Windows, hãy sao chép lệnh vào PowerShell.",
+    "Open in Terminal works on macOS and most Linux desktops; on Windows, copy the command into PowerShell.":
+      "Nút Mở trong Terminal dùng được trên macOS và phần lớn Linux desktop; trên Windows, hãy sao chép lệnh vào PowerShell.",
+    "Latest pi-node status report": "Báo cáo pi-node status mới nhất",
+    "App report to include with your feedback": "Báo cáo của ứng dụng để gửi kèm phản hồi",
+    "The agent refused the token.": "Agent từ chối token.",
+    "Not found: that node runs a Node Doctor older than 0.7.0.": "Không tìm thấy: node đó đang chạy Node Doctor cũ hơn 0.7.0.",
   };
 
   // Text with numbers in it. Each pattern must match the whole (trimmed) text.
   const RULES = [
+    [/^· ledger ([\d,.]+)$/, "· ledger $1"],
+    [/^max (\d+)$/, "tối đa $1"],
+    [/^([\d.]+) per ledger$/, "$1 mỗi ledger"],
+    [/^([\d.]+) per second$/, "$1 mỗi giây"],
+    [/^(\d+) failed$/, "$1 lỗi"],
+    [/^(\d+)% used(?: \(room for ([\d,.]+) operations per ledger\))?$/, (m, a, b) => `đã dùng ${a}%${b ? ` (còn chỗ cho ${b} operation mỗi ledger)` : ""}`],
+    [/^([\d.e-]+) Pi per operation$/, "$1 Pi mỗi operation"],
+    [/^reserve ([\d.]+) Pi$/, "reserve $1 Pi"],
+    [/^· read (\S+) ago$/, "· đọc $1 trước"],
+    [/^· (\S+) ago, refreshed every minute$/, "· $1 trước, làm mới mỗi phút"],
+    [/^· (\S+) ago, refreshed every 5 min$/, "· $1 trước, làm mới mỗi 5 phút"],
+    [/^(\d+) missing$/, "$1 thiếu"],
+    [/^(\d+) delayed$/, "$1 chậm"],
+    [/^(\d+) disagreeing$/, "$1 không đồng thuận"],
+    [/^stops if (\d+) fail$/, "dừng nếu $1 validator lỗi"],
+    [/^(\d+) ms behind the validators$/, "trễ $1 ms so với validator"],
+    [/^node supports (\d+)$/, "node hỗ trợ $1"],
+    [/^network runs (\d+)$/, "mạng đang chạy $1"],
+    [/^at most (\d+) contract transactions? per ledger$/, "tối đa $1 giao dịch contract mỗi ledger"],
+    [/^([\d.]+) ms typical$/, "thường $1 ms"],
+    [/^([\d.]+) ms slowest 1%$/, "1% chậm nhất $1 ms"],
+    [/^([\d,.]+) checkpoints published$/, "đã publish $1 checkpoint"],
+    [/^([^·]+\/s) in$/, "$1 vào"],
+    [/^([^·]+\/s) out$/, "$1 ra"],
+    [/^longest connection ([^·]+)$/, "kết nối lâu nhất $1"],
+    [/^typical delay (\d+) ms$/, "độ trễ thường gặp $1 ms"],
+    [/^(\d+) peers · (\d+) incoming, (\d+) outgoing$/, "$1 peer · $2 inbound, $3 outbound"],
+    [/^(\d+) incoming, (\d+) outgoing \((\d+) more connecting\)\.$/, "$1 inbound, $2 outbound ($3 đang kết nối)."],
+    [/^Operations per ledger over the last (\d+) ledgers, at most (\d+)$/, "Số operation mỗi ledger trong $1 ledger gần nhất, tối đa $2"],
+    [/^ledger ([\d,.]+)$/, "ledger $1"],
+    [/^([\d,.]+) transactions?$/, "$1 giao dịch"],
+    [/^([\d,.]+) operations?$/, "$1 operation"],
+    [/^Sync lag over the last 24 hours\. Now (\d+), peak (\d+) ledgers behind\.$/, "Độ trễ đồng bộ trong 24 giờ qua. Hiện tại $1, cao nhất chậm $2 ledger."],
+    [/^(\d+) (open|closed)$/, (m, a, b) => `${a} ${b === "open" ? "mở" : "đóng"}`],
+    [/^(\d+) \(= mainnet\)$/, "$1 (= mainnet)"],
+    [/^Core ledger ([\d,]+)(?:, ingested ([\d,]+))?$/, (m, a, b) => `Ledger của core ${a}${b ? `, đã ingest ${b}` : ""}`],
+    [/^Network ledger ([\d,]+)$/, "Ledger của mạng $1"],
+    [/^Last checkpoint ([\d,]+)$/, "Checkpoint mới nhất $1"],
+    [/^(\S+) running(?:, restarted (\d+) times?)?(?:, (\d+) error lines? in 10 min)?(?:; (\d+) services up)?\.$/,
+      (m, a, r, e, sv) => `${a} đang chạy${r ? `, đã khởi động lại ${r} lần` : ""}${e ? `, ${e} dòng lỗi trong 10 phút` : ""}${sv ? `; ${sv} service đang chạy` : ""}.`],
+    [/^Can't reach it \((\w+)\)\.$/, "Không kết nối được ($1)."],
+    [/^Version (\S+)\. Could not check for a newer one \(offline, or UPDATE_CHECK=off\)\.$/, "Phiên bản $1. Chưa kiểm tra được bản mới (offline, hoặc UPDATE_CHECK=off)."],
+    // 0.9.0. A replacement may be a function; tr() translates a part that is itself listed.
+    [/^uptime ([\d.]+)% of 24 h$/, "uptime $1% trong 24 giờ"],
+    [/^uptime ([\d.]+)% since monitoring started$/, "uptime $1% từ lúc bắt đầu giám sát"],
+    [/^· last check (.+)$/, "· kiểm tra lúc $1"],
+    [/^([\d.]+) (s|min|h)$/, (m) => D(m)],
+    [/^failing ([^·]+)$/, (m, a) => `lỗi ${D(a)}`],
+    [/^warnings ([\d.]+ \w+)( \(.+\))?$/, (m, a, b) => `cảnh báo ${D(a)}${b || ""}`],
+    [/^warn ([\d.]+ \w+)$/, (m, a) => `cảnh báo ${D(a)}`],
+    [/^([^·]+) down$/, (m, a) => `down ${D(a)}`],
+    [/^monitored ([^·]+)$/, (m, a) => `giám sát ${D(a)}`],
+    [/^(\d+) network stalls?$/, "$1 lần mạng tạm ngưng"],
+    [/^Mostly: ([^·]+)$/, "Chủ yếu: $1"],
+    [/^([^·]+), still going$/, (m, a) => `${D(a)}, vẫn đang diễn ra`],
+    [/^(.+) at least \(monitoring stopped\)$/, (m, a) => `ít nhất ${D(a)} (đã ngừng giám sát)`],
+    [/^latest (\d+) of (\d+)$/, "$1/$2 gần nhất"],
+    [/^(.+): not monitored$/, "$1: không giám sát"],
+    [/^(.+): (\S+) without a failure, (.+), monitored (.+)$/, (m, a, b, c, d) => `${a}: ${b} không lỗi, ${tr(c)}, giám sát ${D(d)}`],
+    [/^Remove (.+)$/, "Xóa $1"],
+    [/^Open in your browser: (.+)$/, "Mở trong trình duyệt: $1"],
+    [/^This window can't open your browser\. Link copied: paste it in your web browser\. \((.+)\)$/,
+      "Cửa sổ này không mở được trình duyệt. Đã sao chép URL: hãy dán vào trình duyệt web. ($1)"],
+    // doctor summaries
+    [/^Your node looks healthy \(score (\d+)\)\. A few optional extras are listed below\.$/, "Node của bạn ổn định (điểm $1). Bên dưới là vài mục tùy chọn."],
+    [/^Your node looks healthy \(score (\d+)\)\. Nothing to do right now\.$/, "Node của bạn ổn định (điểm $1). Hiện không cần làm gì."],
+    [/^Score (\d+)\. Needs attention: (.+)\.$/, (m, a, b) => `Điểm ${a}. Cần xem: ${b.split(", ").map(tr).join(", ")}.`],
+    [/^Node Doctor can't reach your node at (.+)\. This is usually a wrong Node address or a stopped node, not a problem with the node itself\.$/,
+      "Node Doctor không kết nối được tới node tại $1. Nguyên nhân thường là sai Địa chỉ node hoặc node đang dừng, không phải lỗi của chính node."],
+    // check details
+    [/^(.+) \((\w+)\)\. Horizon is optional; enable it for the most accurate sync check\.$/, (m, a, b) => `${tr(a)} (${b}). Horizon là tùy chọn; hãy bật để kiểm tra đồng bộ chính xác nhất.`],
+    [/^(Not reachable|No answer) \((\w+)\)\.$/, (m, a, b) => `${tr(a)} (${b}).`],
+    [/^The network runs protocol (\d+), but this node only supports up to (\d+)\. Update the node's container to the latest release\.$/,
+      "Mạng đang chạy protocol $1, nhưng node này chỉ hỗ trợ tối đa $2. Hãy cập nhật container của node lên bản mới nhất."],
+    [/^Port (\d+) is accepting connections\.$/, "Cổng $1 đang nhận kết nối."],
+    [/^Port (\d+) is closed\. The node cannot talk to other nodes; check that the node is running and the port is open on your router\.$/,
+      "Cổng $1 đang đóng. Node không liên lạc được với các node khác; kiểm tra node có đang chạy và cổng đã mở trên router chưa."],
+    [/^Could not reach the public network API \((\w+)\); sync lag cannot be measured right now\.$/, "Không truy cập được API công khai của mạng ($1); hiện chưa đo được độ trễ đồng bộ."],
+    [/^In sync \(([\d,]+) ledgers? behind\)\.$/, "Đã đồng bộ (chậm $1 ledger)."],
+    [/^Falling behind: ([\d,]+) ledgers\.$/, "Đang chậm dần: $1 ledger."],
+    [/^Out of sync: ([\d,]+) ledgers behind\.$/, "Mất đồng bộ: chậm $1 ledger."],
+    [/^Can't reach your node at (.+)\. Check that the node is running and that Node address in the app's settings points at the computer running it\.$/,
+      "Không kết nối được tới node tại $1. Kiểm tra node có đang chạy và Địa chỉ node trong Cài đặt có trỏ đúng máy chạy node không."],
+    [/^No answer on port (\d+) at (.+)\.$/, "Không có phản hồi trên cổng $1 tại $2."],
+    [/^The whole Pi network has not closed a ledger for (\d+) min\. Your node is waiting with everyone else; this is not a problem on your side\.$/,
+      "Toàn mạng Pi chưa đóng ledger nào trong $1 phút. Node của bạn đang chờ cùng mọi node khác; đây không phải lỗi phía bạn."],
+    [/^Only (\d+) of (\d+) validators agree\. The network cannot close ledgers as this node sees it; if the public network is moving, check this node's connection\.$/,
+      "Chỉ $1/$2 validator đồng thuận. Theo góc nhìn của node này, mạng không đóng được ledger; nếu mạng công khai vẫn chạy, hãy kiểm tra kết nối của node."],
+    [/^(\d+) of (\d+) validators agree \((.+)\)\. Ledgers still close\.$/, (m, a, b, c) =>
+      `${a}/${b} validator đồng thuận (${c.replace("missing", "thiếu").replace("delayed", "chậm").replace("disagreeing", "không đồng thuận")}). Ledger vẫn được đóng.`],
+    [/^(\d+) of (\d+) validators agree\.$/, "$1/$2 validator đồng thuận."],
+    [/^(\d+) of (\d+) validators agree, (\d+) ms behind\.$/, "$1/$2 validator đồng thuận, trễ $3 ms."],
+    [/^Helper data is (\d+) min old\. Is node-doctor-collect\.timer running\?$/, "Dữ liệu từ helper đã cũ $1 phút. node-doctor-collect.timer có đang chạy không?"],
+    [/^Container (\S*) is (\w+)( \(killed: out of memory\))?\.$/, (m, a, b, c) => `Container ${a} đang ở trạng thái ${b}${c ? " (bị kill: hết bộ nhớ)" : ""}.`],
+    [/^Container (\S*) is running but reports unhealthy\.$/, "Container $1 đang chạy nhưng báo unhealthy."],
+    [/^(\S+) is running, but inside it the (.+) (?:is|are) not running\. See the container log \(docker logs\) for the reason\.$/,
+      "$1 đang chạy, nhưng bên trong $2 không chạy. Xem log của container (docker logs) để biết lý do."],
+    [/^(\d+) outgoing\. Incoming not expected \(set in Settings\)\.$/, "$1 outbound. Không cần inbound (đặt trong Cài đặt)."],
+    [/^(\d+) outgoing, no incoming\. Other nodes can't reach you: forward TCP 31400-31409 on your router to this machine\.$/,
+      "$1 outbound, không có inbound. Các node khác không kết nối được tới bạn: hãy forward TCP 31400-31409 trên router về máy này."],
+    [/^(\d+)% used on (\S+), ([\d,]+) GB free\.(.*)$/, (m, a, b, c, rest) => `Đã dùng ${a}% trên ${b}, còn ${c} GB.${rest ? " " + tr(rest.trim()) : ""}`],
+    [/^At the current rate (\S+) is full in about ([\d.]+) days \((\S+) grows about ([\d.,]+ [GT]B) a day\)\.( Free space now\.)?$/,
+      (m, a, b, c, d, e) => `Với tốc độ hiện tại, ${a} sẽ đầy sau khoảng ${b} ngày (${c} tăng khoảng ${d} mỗi ngày).${e ? " Hãy giải phóng dung lượng ngay." : ""}`],
+    [/^Full in about ([\d.]+) days at the current rate\.$/, "Sẽ đầy sau khoảng $1 ngày với tốc độ hiện tại."],
+    [/^pi-node status did not finish \((.+)\)\.$/, "pi-node status không chạy xong ($1)."],
+    // server messages
+    [/^The node API \(Horizon, port 31401\) did not answer \((.+)\)\.$/, "API của node (Horizon, cổng 31401) không phản hồi ($1)."],
+    [/^Up to (\d+) nodes$/, "Tối đa $1 node"],
+    [/^Choose one of: (.+)$/, "Chọn một trong: $1"],
+    [/^(.+) must be a number$/, "$1 phải là số"],
+    [/^(.+) must be between (\S+) and (\S+)$/, "$1 phải nằm trong khoảng $2 đến $3"],
+    [/^No newer version to install \(published: (.+)\)\.$/, "Không có phiên bản mới hơn để cài (đã phát hành: $1)."],
     [/^(\d[\d,.]*) ledgers? behind$/, "chậm $1 ledger"],
     [/^(\d[\d,.]*) ledgers?$/, "$1 ledger"],
     [/^all (\d+) checks OK$/, "$1/$1 mục kiểm tra OK"],
     [/^(\d+) of (\d+) checks OK$/, "$1/$2 mục kiểm tra OK"],
-    [/^healthy ([\d.]+)% of 24 h$/, "ổn định $1% trong 24 giờ"],
-    [/^healthy ([\d.]+)% since monitoring started$/, "ổn định $1% từ lúc bắt đầu giám sát"],
-    [/^live · next check in (\d+)s$/, "live · còn $1s"],
+    [/^live · next in (\d+)s$/, "live · còn $1s"],
     [/^live · (\d+)s$/, "live · $1s"],
     [/^live · every (\d+) s$/, "live · mỗi $1s"],
     [/^(\d+) incoming · (\d+) outgoing$/, "$1 inbound · $2 outbound"],
@@ -194,8 +443,7 @@ const I18N = (() => {
     [/^(\d+)% ([\d.]+ [GMT]B) free$/, "$1% còn $2"],
     [/^clock synced \(NTP\)$/, "thời gian đã đồng bộ (NTP)"],
     [/^clock NOT synced$/, "thời gian CHƯA đồng bộ"],
-    [/^up (\S+)$/, "uptime $1"],
-    [/^(\d+) min not healthy$/, "$1 phút bất ổn"],
+    [/^up (\S.*)$/, "uptime $1"],
     [/^maintenance until (.+)$/, "bảo trì đến $1"],
     [/^On until (.+)\. Alerts are paused\.$/, "Đang bật đến $1. Cảnh báo đang tạm dừng."],
     [/^Version (\S+): up to date\.$/, "Phiên bản $1: đã là bản mới nhất."],
@@ -203,7 +451,7 @@ const I18N = (() => {
     [/^Checked at (.+)\.$/, "Kiểm tra lúc $1."],
     [/^Update now to (\S+)$/, "Cập nhật lên $1"],
     [/^Found now: (.+)\.$/, "Đã phát hiện: $1."],
-    [/^ready · supports up to (\d+)$/, "sẵn sàng · tối đa $1"],
+    [/^ready · up to (\d+)$/, "sẵn sàng · đến $1"],
     [/^UPDATE NODE · supports only (\d+)$/, "CẦN CẬP NHẬT NODE · chỉ hỗ trợ $1"],
     [/^ufw active · node ports allowed$/, "ufw đang bật · đã mở cổng node"],
     [/^ufw active · node ports NOT allowed$/, "ufw đang bật · CHƯA mở cổng node"],
@@ -227,6 +475,12 @@ const I18N = (() => {
   const SKIP = "input, textarea, pre, code, script, style, [data-i18n-skip]";
   let lang = "en";
   let observer = null;
+
+  // Durations as app.js writes them ("4 min", "13.7 h", "30 s").
+  function D(text) {
+    return text.replace(/(\d) min\b/g, "$1 phút").replace(/(\d) h\b/g, "$1 giờ").replace(/(\d) s\b/g, "$1 giây");
+  }
+  function tr(text) { const t = one(text); return t === undefined ? text : t; }
 
   function one(key) {
     if (Object.prototype.hasOwnProperty.call(VI, key)) return VI[key];

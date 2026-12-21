@@ -7,6 +7,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import nodedoctor.server as _srv
+_srv.App.CONFIRM_WAIT = 0
 from nodedoctor import alerts, checks, doctor, server
 from nodedoctor.store import Store
 
@@ -168,7 +170,8 @@ class StoreAndServerTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def get(self, path, method="GET"):
-        req = urllib.request.Request(self.base + path, method=method, data=b"" if method == "POST" else None)
+        req = urllib.request.Request(self.base + path, method=method, data=b"{}" if method == "POST" else None,
+                                     headers={"X-Node-Doctor": "settings", "Content-Type": "application/json"} if method == "POST" else {})
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, r.headers, r.read()
 

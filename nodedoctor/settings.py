@@ -15,6 +15,14 @@ import re
 from typing import Any, Dict
 from urllib.parse import urlparse
 
+class FieldError(ValueError):
+    """A value the user typed was refused; `field` names its setting so the page can show it."""
+
+    def __init__(self, message: str, field: str):
+        super().__init__(message)
+        self.field = field
+
+
 SECRET = {"REMOTE_AGENT_TOKEN", "ALERT_WEBHOOK_URL"}
 HOST_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -191,7 +199,10 @@ def validate(new: Dict[str, Any], old: Dict[str, str]) -> Dict[str, str]:
         if key in SECRET and val == "-":
             out.pop(key, None)  # "-" clears it
             continue
-        out[key] = check("" if val is None else str(val))
+        try:
+            out[key] = check("" if val is None else str(val))
+        except ValueError as e:
+            raise FieldError(str(e), key) from None
     return {k: v for k, v in out.items() if v != "" or k in SECRET}
 
 

@@ -5,6 +5,8 @@ import unittest
 import urllib.error
 from pathlib import Path
 
+import nodedoctor.server as _srv
+_srv.App.CONFIRM_WAIT = 0
 from nodedoctor import fleet, server
 from nodedoctor.store import Store
 

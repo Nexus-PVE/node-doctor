@@ -20,6 +20,17 @@ const OK_SHORT = {
 };
 const RANK = { fail: 0, warn: 1, unknown: 2, ok: 3 };
 const PORT_NAME = { 31401: "horizon", 31402: "peer", 31403: "history" };
+// Names of the checks, as the server labels them; "stall" is a pause of the whole Pi network.
+const CHECK_LABEL = {
+  sync: "Sync", peer: "Peer port", horizon: "Node API (Horizon)", history: "History archive", public: "Pi mainnet",
+  container: "Node container", consensus: "Consensus", peers: "Peer connections", disk: "Disk space",
+  clock: "Clock sync", stall: "Pi network paused",
+};
+const whyText = (why) => (Array.isArray(why) ? why : String(why || "").split(","))
+  .filter(Boolean).map((id) => I18N.t(CHECK_LABEL[id] || id)).join(", ");
+// Dates and times follow the page language, not only the browser's.
+const LOC = () => (I18N.lang === "vi" ? "vi-VN" : []);
+const POST = { method: "POST", headers: { "Content-Type": "application/json", "X-Node-Doctor": "settings" }, body: "{}" };
 
 function el(tag, attrs = {}, text) {
   const n = document.createElement(tag);
@@ -29,7 +40,7 @@ function el(tag, attrs = {}, text) {
 }
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 const gb = (b) => (b >= 1e12 ? `${(b / 1e12).toFixed(1)} TB` : `${(b / 1e9).toFixed(b < 1e10 ? 1 : 0)} GB`);
-const hhmm = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const hhmm = (t) => new Date(t * 1000).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" });
 function dur(sec) {
   if (sec < 90) return `${sec}s`;
   if (sec < 5400) return `${Math.round(sec / 60)}m`;
@@ -57,7 +68,7 @@ function tick() {
   if (loading || ["lost", "busy"].includes($("live").dataset.state)) return;
   const left = Math.round(nextCheck - (Date.now() / 1000 + skew));
   const narrow = window.innerWidth < 1150;
-  setLive("ok", left > 0 ? (narrow ? `live · ${left}s` : `live · next check in ${left}s`) : "live · checking...");
+  setLive("ok", left > 0 ? (narrow ? `live · ${left}s` : `live · next in ${left}s`) : "live · checking...");
 }
 
 function renderStatus(s) {
@@ -86,7 +97,7 @@ function renderStatus(s) {
   $("node").textContent = `node ${r.node || "--"}`;
   nextCheck = r.checked_at + s.interval;
   skew = (s.now || Date.now() / 1000) - Date.now() / 1000;
-  $("checked").textContent = `· last check ${new Date(r.checked_at * 1000).toLocaleTimeString()}`;
+  $("checked").textContent = `· last check ${new Date(r.checked_at * 1000).toLocaleTimeString(LOC())}`;
 
   $("score").dataset.level = r.level;
   $("score-num").textContent = r.level === "unknown" ? "--" : r.score;
@@ -94,7 +105,8 @@ function renderStatus(s) {
   const bits = [];
   if (s.uptime_24h !== null) {
     const fullDay = (s.monitored_seconds || 0) >= 23 * 3600;
-    bits.push(`healthy ${s.uptime_24h}% ${fullDay ? "of 24 h" : "since monitoring started"}`);
+    // Uptime = share of checks without a FAILURE. Warnings are counted apart, under the strip.
+    bits.push(`uptime ${s.uptime_24h}% ${fullDay ? "of 24 h" : "since monitoring started"}`);
   }
   const okN = r.checks.filter((c) => c.status === "ok").length;
   bits.unshift(okN === r.checks.length ? `all ${okN} checks OK` : `${okN} of ${r.checks.length} checks OK`);
@@ -110,7 +122,11 @@ function renderStatus(s) {
     const li = el("li", { class: c.status });
     let text = c.status === "ok" ? (OK_SHORT[c.id] || "ok") : c.detail;
     if (c.id === "peers" && c.status === "ok" && peerText(r, s)) text = peerText(r, s);
-    if (c.id === "consensus" && c.status === "ok") text = c.detail.replace(/\.$/, "");
+    if (c.id === "consensus" && c.status === "ok") {
+      // Short enough for the row at every width; the full sentence is the tooltip.
+      const m = /^(\d+) of (\d+) validators agree(?:, (\d+) ms behind)?/.exec(c.detail);
+      text = m ? `${m[1]} of ${m[2]} agree${m[3] ? ` · ${m[3]} ms` : ""}` : c.detail.replace(/\.$/, "");
+    }
     li.append(el("span", { class: `st ${c.status}` }, TAG[c.status] || c.status),
       el("span", { class: "name" }, c.label), el("span", { class: "detail", title: c.detail }, text));
     ul.append(li);
@@ -148,7 +164,7 @@ function renderDetails(r) {
     rows.push(["protocol", v]);
     if (i.supported_protocol !== undefined && i.network_protocol !== undefined) {
       const ok = i.supported_protocol >= i.network_protocol;
-      rows.push(["upgrade", ok ? `ready · supports up to ${i.supported_protocol}` : `UPDATE NODE · supports only ${i.supported_protocol}`, `st ${ok ? "ok" : "fail"}`]);
+      rows.push(["upgrade", ok ? `ready · up to ${i.supported_protocol}` : `UPDATE NODE · supports only ${i.supported_protocol}`, `st ${ok ? "ok" : "fail wrap"}`]);
     }
   }
   if (i.ingest_lag !== undefined) rows.push(["ingest lag", plural(i.ingest_lag, "ledger")]);
@@ -223,7 +239,7 @@ function renderContainer(s) {
   }
   if (c.mem_usage) add("mem", c.mem_usage);
   if (c.errors_10m !== undefined) add("errors", `${c.errors_10m} in 10 min`);
-  if (c.image) add("image", c.image.replace(/^.*\//, ""));
+  if (c.image) add("image", c.image.replace(/^.*\//, ""), "wrap");   // long tags wrap instead of being cut
   box.append(dl);
   if (f.stale) box.append(el("p", { class: "st warn small" }, `helper data ${dur(f.age_s)} old`));
 }
@@ -231,8 +247,7 @@ function renderContainer(s) {
 function peerText(r, s) {
   const i = r.info || {}, c = (s.facts && s.facts.container) || {}, pn = (s.facts && s.facts.pinode) || {};
   if (pn.peers_in !== undefined && (s.facts.collected_at || 0) - (pn.at || 0) < 900) {
-    const pend = (pn.pending_in || 0) + (pn.pending_out || 0);
-    return `${pn.peers_in} incoming · ${pn.peers_out} outgoing${pend ? ` · ${pend} connecting` : ""}`;
+    return `${pn.peers_in} incoming · ${pn.peers_out} outgoing`;   // those still connecting: see the tooltip
   }
   if (c.peers_in !== undefined) return `${c.peers_in} incoming · ${c.peers_out} outgoing`;
   if (i.peers_in !== undefined) return `${i.peers_in} incoming · ${i.peers_out} outgoing`;
@@ -255,7 +270,9 @@ function renderPorts(r, s) {
     ul.style.gridTemplateColumns = "";
     for (const [p, open] of Object.entries(ports)) {
       const li = el("li", { class: open ? "open" : "closed", title: `${p} ${open ? "open" : "closed"}` }, p);
-      li.append(el("b", {}, open ? (PORT_NAME[p] || "open") : "closed"));
+      const b = el("b", {}, open ? (PORT_NAME[p] || "open") : "closed");
+      if (open && PORT_NAME[p]) b.setAttribute("data-i18n-skip", "");   // service names stay as they are
+      li.append(b);
       ul.append(li);
     }
   }
@@ -278,8 +295,20 @@ function renderHistory(samples) {
     if (!buckets[i] || (rank[p.level] || 0) > (rank[buckets[i]] || 0)) buckets[i] = p.level;
   }
   for (const b of buckets) strip.append(el("i", b ? { class: b } : {}));
-  const bad = buckets.filter((b) => b === "warn" || b === "fail").length;
-  $("strip-note").textContent = samples.length ? (bad ? `${bad * 15} min not healthy` : "all healthy") : "no data yet";
+  // Time with a failure and time with a warning, counted apart (uptime counts failures only).
+  const spent = { warn: 0, fail: 0 }, by = {};
+  samples.forEach((p, i) => {
+    if (p.maint || !(p.level in spent)) return;
+    const d = Math.min(300, Math.max(0, (i + 1 < samples.length ? samples[i + 1].t : now) - p.t));
+    spent[p.level] += d;
+    for (const id of String(p.why || "").split(",").filter(Boolean)) by[id] = (by[id] || 0) + d;
+  });
+  const note = [];
+  if (spent.fail >= 1) note.push(`failing ${longDur(Math.round(spent.fail))}`);
+  if (spent.warn >= 1) note.push(`warnings ${longDur(Math.round(spent.warn))}`);
+  $("strip-note").textContent = samples.length ? (note.join(" · ") || "no failures or warnings") : "no data yet";
+  const top = Object.keys(by).sort((a, b) => by[b] - by[a]).slice(0, 3);
+  $("strip-note").title = top.length ? `Mostly: ${whyText(top)}` : "";
 
   // events: level changes, newest first
   const ev = [];
@@ -292,7 +321,13 @@ function renderHistory(samples) {
   for (const e of ev.slice(-8).reverse()) {
     const li = el("li");
     li.append(el("time", {}, hhmm(e.t)), el("span", { class: `st ${e.level}` }, TAG[e.level] || e.level));
-    li.append(document.createTextNode(e.lag !== null ? ` ${plural(e.lag, "ledger")} behind` : " no ledger"));
+    // What it was about: the checks behind a warning or failure, then the lag when there is one.
+    const what = [];
+    if (e.level === "ok") what.push("all checks OK");
+    else if (e.why) what.push(whyText(e.why));
+    if (e.lag) what.push(`${plural(e.lag, "ledger")} behind`);
+    else if (e.lag === null && e.level !== "ok" && !e.why) what.push("the node gave no ledger");
+    li.append(document.createTextNode(` ${what.join(" · ")}`));
     ol.append(li);
   }
   renderChart(samples);
@@ -366,7 +401,7 @@ async function load() {
   } catch (e) {
     loading = false;
     misses += 1;
-    const at = lastChecked ? new Date(lastChecked * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    const at = lastChecked ? new Date(lastChecked * 1000).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }) : "";
     const age = at ? ` The panels show the result from ${at}.` : "";
     if (misses >= 2) setLive("lost", at ? `connection lost · showing ${at} · retrying` : "connection lost · retrying");
     else setLive("busy", "slow answer · retrying");
@@ -399,7 +434,7 @@ async function recheck() {
   $("recheck-text").textContent = "Checking...";
   setLive("busy", "checking the node...");
   try {
-    const r = await fetch("api/check", { method: "POST" });
+    const r = await fetch("api/check", POST);
     if (!r.ok) throw new Error(r.status);
     await load();
     $("recheck-text").textContent = "Updated";
@@ -420,7 +455,7 @@ async function diagnose() {
   const out = $("diagnosis");
   out.replaceChildren(el("p", { class: "dim" }, "Thinking..."));
   try {
-    const d = await fetch("api/diagnose", { method: "POST" }).then((r) => r.json());
+    const d = await fetch("api/diagnose", POST).then((r) => r.json());
     out.replaceChildren(el("p", {}, d.summary));
     if (d.steps && d.steps.length) {
       const ol = el("ol");
@@ -532,19 +567,21 @@ function renderNetwork(d) {
 // History: uptime per day and incidents for the 7 days kept on this machine.
 let histData = null;
 const pct = (v) => (v === null || v === undefined ? "no data" : `${v >= 99.995 ? 100 : v.toFixed(v >= 99.9 ? 2 : 1)}%`);
-const dayName = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
-const when = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const dayName = (t) => new Date(t * 1000).toLocaleDateString(LOC(), { weekday: "short", day: "numeric", month: "short" });
+const when = (t) => new Date(t * 1000).toLocaleString(LOC(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const longDur = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 function incidentLasted(i) {
   return longDur(i.duration_s) + (i.ongoing ? ", still going" : i.cut ? " at least (monitoring stopped)" : "");
 }
+const warnPart = (w) => (w.warn_s >= 60
+  ? `warnings ${longDur(w.warn_s)}${(w.warn_why || []).length ? ` (${whyText(w.warn_why)})` : ""}` : "no warnings");
 function windowLine(w) {
   if (!w.n) return "no data yet";
-  return `${pct(w.uptime)} · ${plural(w.incidents, "incident")}${w.down_s ? ` · ${longDur(w.down_s)} down` : ""}` +
-    `${w.stalls ? ` · ${plural(w.stalls, "network stall")}` : ""} · monitored ${longDur(w.monitored_s)}`;
+  return `uptime ${pct(w.uptime)} · ${plural(w.incidents, "incident")}${w.down_s ? ` · ${longDur(w.down_s)} down` : ""}` +
+    ` · ${warnPart(w)}${w.stalls ? ` · ${plural(w.stalls, "network stall")}` : ""} · monitored ${longDur(w.monitored_s)}`;
 }
 const causeText = (i) => (i.cause === "network" ? "Pi network" : "your node");
-const failedText = (i) => (i.stall_only ? "whole network stopped closing ledgers" : (i.checks || []).join(", ") || "not recorded");
+const failedText = (i) => (i.stall_only ? "whole network stopped closing ledgers" : (i.checks || []).map((c) => I18N.t(c)).join(", ") || "not recorded");
 const SOURCE_NOTE = {
   node: "From the node itself, kept there for 7 days.",
   "this copy": "From this copy only, while it was running: update the Linux node to 0.6.0 or newer to see the node's own 7 days.",
@@ -557,13 +594,13 @@ function renderHistoryReport(d) {
   if (d.error) return;
   $("hist-node").textContent = d.node_name ? `· ${d.node_name}` : "";
   $("hist-source").textContent = SOURCE_NOTE[d.source] || SOURCE_NOTE.node;
-  kv($("hist-summary"), [["last 24 h", windowLine(d.day), d.day.uptime !== null && d.day.uptime < 99 ? "warn" : ""],
-    ["last 7 days", windowLine(d.week), d.week.uptime !== null && d.week.uptime < 99 ? "warn" : ""]]);
+  const tone = (w) => ((w.uptime !== null && w.uptime < 99) || w.warn_s >= 3600 ? "warn" : "");
+  kv($("hist-summary"), [["last 24 h", windowLine(d.day), tone(d.day)], ["last 7 days", windowLine(d.week), tone(d.week)]]);
   const days = $("hist-days");
   days.replaceChildren();
   d.days.forEach((b, i) => {
     const col = el("div", { class: "histday" });
-    const bar = el("div", { class: "histbar", role: "img", "aria-label": `${dayName(b.start + 43200)}: ${b.n ? `${pct(b.uptime)} without a failure, monitored ${longDur(b.monitored_s)}` : "not monitored"}` });
+    const bar = el("div", { class: "histbar", role: "img", "aria-label": `${dayName(b.start + 43200)}: ${b.n ? `${pct(b.uptime)} without a failure, ${warnPart(b)}, monitored ${longDur(b.monitored_s)}` : "not monitored"}` });
     if (b.n) {
       const seg = (cls, grow) => { const n = el("i", { class: cls }); n.style.flexGrow = String(grow); bar.append(n); };
       for (const k of ["fail", "warn", "ok"]) if (b[k]) seg(k, b[k]);
@@ -573,6 +610,7 @@ function renderHistoryReport(d) {
     } else bar.append(el("i", { class: "off" }));
     bar.title = bar.getAttribute("aria-label");
     col.append(bar, el("span", { class: b.n && b.uptime < 99 ? "warn" : "" }, b.n ? pct(b.uptime) : "no data"),
+      el("span", { class: b.warn_s >= 60 ? "warn small" : "dim small" }, !b.n ? "" : b.warn_s >= 60 ? `warn ${longDur(b.warn_s)}` : "no warnings"),
       el("span", { class: "dim small" }, i === d.days.length - 1 ? "today" : dayName(b.start + 43200)));
     days.append(col);
   });
@@ -591,8 +629,8 @@ function historyText(d) {
   const lines = [`Linux Node Doctor ${d.version} · uptime report${d.node_name ? ` · ${d.node_name}` : ""}${d.demo ? " · demo data" : ""}`,
     `Made ${when(d.now)} · ${SOURCE_NOTE[d.source] || SOURCE_NOTE.node}`,
     `Last 24 h:   ${windowLine(d.day)}`,
-    `Last 7 days: ${windowLine(d.week)}`, "", "By day (share of checks without a failure):"];
-  d.days.forEach((b) => lines.push(`  ${dayName(b.start + 43200).padEnd(12)} ${b.n ? `${pct(b.uptime).padEnd(7)} monitored ${longDur(b.monitored_s)}` : "not monitored"}`));
+    `Last 7 days: ${windowLine(d.week)}`, "", "By day (uptime = share of checks without a failure):"];
+  d.days.forEach((b) => lines.push(`  ${dayName(b.start + 43200).padEnd(14)} ${b.n ? `${pct(b.uptime).padEnd(7)} ${warnPart(b)} · monitored ${longDur(b.monitored_s)}` : "not monitored"}`));
   lines.push("", d.incidents.length ? "Incidents (newest first):" : "No incidents in the last 7 days.");
   for (const i of d.incidents) lines.push(`  ${when(i.start)} · ${incidentLasted(i)} · ${causeText(i)} · ${failedText(i)}`);
   return lines.join("\n");
@@ -754,7 +792,10 @@ function sizeTabs() {
 }
 window.addEventListener("resize", () => { if ($("settings").open) sizeTabs(); });
 // A save error names a field: open the tab that holds it.
-function showTabForError(msg) {
+function showTabForError(msg, field) {
+  // The server names the field; the label text is only a fallback (it may be translated).
+  const input = field && document.querySelector(`#settings-form [name="${CSS.escape(field)}"]`);
+  if (input) { showTabOf(input); try { input.focus(); } catch (e) { /* hidden field */ } return; }
   for (const lab of document.querySelectorAll("#settings-form label[for]")) {
     const name = lab.textContent.trim();
     if (name && msg.toLowerCase().includes(name.toLowerCase())) { showTabOf(lab); return; }
@@ -819,7 +860,7 @@ async function saveSettings(ev) {
     const d = await r.json();
     if (!r.ok) {
       $("settings-error").textContent = d.error || "Could not save.";
-      showTabForError(d.error || "");
+      showTabForError(d.error || "", d.field);
       return;
     }
     if (lastStatus && d.THEME) lastStatus.theme = d.THEME;
@@ -870,7 +911,7 @@ function renderUpdate(u) {
   now.disabled = busy;
   now.textContent = busy ? "Updating..." : (node && !own && remote ? `Update the Linux node to ${u.latest}` : `Update now to ${u.latest}`);
   $("upd-check").disabled = busy;
-  $("upd-status").textContent = u.pending && !u.self_busy ? "Starting within a minute..." : (st.message ? `${st.message} (${new Date(st.at * 1000).toLocaleString()})` : "");
+  $("upd-status").textContent = u.pending && !u.self_busy ? "Starting within a minute..." : (st.message ? `${st.message} (${new Date(st.at * 1000).toLocaleString(LOC())})` : "");
   return busy;
 }
 async function loadUpdate(force) {
@@ -895,7 +936,7 @@ $("upd-check").addEventListener("click", async () => {
   b.textContent = "Check for updates";
   if (!u) { b.disabled = false; $("upd-status").textContent = "Could not check right now."; return; }
   const busy = u.pending || (u.status || {}).state === "running" || u.self_busy;
-  if (!busy) $("upd-status").textContent = `Checked at ${new Date().toLocaleTimeString()}.`;
+  if (!busy) $("upd-status").textContent = `Checked at ${new Date().toLocaleTimeString(LOC())}.`;
 });
 $("upd-now").addEventListener("click", async () => {
   $("upd-now").disabled = true;
@@ -958,7 +999,7 @@ $("recheck").addEventListener("click", recheck);
 $("diagnose").addEventListener("click", diagnose);
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-  if ($("settings").open || $("terminal").open || $("network").open || $("feedback").open || $("nodes").open) return;
+  if (document.querySelector("dialog[open]")) return;   // keys belong to the open dialog
   if (e.key === "f") { e.preventDefault(); openFeedback(); }
   if (e.key === "g" && grafanaLink(lastStatus)) { e.preventDefault(); openGrafana(); }
   if (e.key === "n") { e.preventDefault(); openNetwork(); }
@@ -1017,7 +1058,7 @@ function renderNodes(d) {
       tr.append(
         el("td", { class: `st ${lvl}` }, LEVEL_TEXT[lvl] || "?"),
         el("td", {}, n.score ?? "?"),
-        el("td", { class: n.lag === 0 ? "st ok" : n.lag > 10 ? "st fail" : n.lag ? "behind-n" : "" }, behind),
+        el("td", { class: n.lag === 0 ? "st ok" : n.lag > 60 ? "st fail" : n.lag ? "behind-n" : "" }, behind),
         el("td", {}, peers),
         el("td", { class: proto.includes("UPDATE") ? "st fail" : "" }, proto),
         el("td", {}, n.uptime_24h === null || n.uptime_24h === undefined ? "?" : `${n.uptime_24h}%`),
@@ -1091,7 +1132,7 @@ async function openGrafana() {
   if (w) { note.textContent = ""; return; }
   let copied = false;
   try { await navigator.clipboard.writeText(url); copied = true; } catch (e) { copied = false; }
-  note.textContent = copied ? `This window can't open your browser. Link copied: paste it in Safari. (${url})` : `Open in your browser: ${url}`;
+  note.textContent = copied ? `This window can't open your browser. Link copied: paste it in your web browser. (${url})` : `Open in your browser: ${url}`;
   setTimeout(() => { note.textContent = ""; }, 12000);
 }
 $("open-grafana").addEventListener("click", openGrafana);
