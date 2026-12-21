@@ -117,10 +117,18 @@ Install Node Doctor from SoloHost in Pi Desktop. SoloHost runs it in a sealed co
 
 ## Settings
 
-Press **Settings** (or `s`) in the dashboard to set the node's name and address, the agent address
-and token (Pi Desktop), the container name, how often to check, whether incoming connections are
-expected (choose "Not expected" behind CGNAT or without port forwarding), the disk warning level, an
-alert link and the weekly summary. They are saved in the app's data folder and override the env file / SoloHost Config.
+Press **Settings** (or `s`) in the dashboard. The settings are grouped in five tabs, so the
+window never needs scrolling (arrow keys move between tabs):
+
+| Tab | What is in it |
+|---|---|
+| **Node** | node name and address, the agent address and token (Pi Desktop), the container name, SSH login |
+| **Monitoring** | how often to check, whether incoming connections are expected (choose "Not expected" behind CGNAT or without port forwarding), the disk warning level, the Grafana link, maintenance mode |
+| **Alerts** | alert link, weekly summary, test alert |
+| **Appearance** | theme, font, language |
+| **Update** | version, Check for updates, automatic updates (Linux node) |
+
+They are saved in the app's data folder and override the env file / SoloHost Config.
 
 **If the node's LAN IP changes:** the native dashboard and the agent use `127.0.0.1` and all
 interfaces, so they keep working. Only the Pi Desktop side stores the node's address: update it in
@@ -168,11 +176,24 @@ so the page still shows what is happening. **End maintenance** turns it off earl
 itself at the chosen time and stays on across a restart of Node Doctor. Prometheus gets
 `node_doctor_maintenance 1` while it is on.
 
-## Themes
+## Themes, fonts and language
 
-**Settings › Theme** switches colours and font: Default (dark teal), Dracula, Gruvbox, Nord, Green
-screen and Paper (light). The choice is previewed as you pick it and saved with the other
-settings. Fonts are used only if they are already on your computer; nothing is downloaded.
+**Settings › Appearance › Theme** switches colours: Default (dark teal), Dracula, Gruvbox, Nord,
+Green screen and Paper (light). The choice is previewed as you pick it and saved with the other
+settings.
+
+**Font** picks the type. **Hermes** (the default) keeps the original look, where each theme brings
+its own font. **System** uses your computer's interface font (Mac: SF Pro, Windows: Segoe UI) and
+**System monospace** its code font (Mac: SF Mono, Windows: Cascadia Mono). **JetBrains Mono**
+(JetBrains IDEs), **Cascadia Code** (Windows Terminal), **IBM Plex Mono** and **Source Code Pro**
+(Adobe) come with Linux Node Doctor (SIL Open Font License, Latin + Vietnamese, files in
+`nodedoctor/static/fonts/`), so they look the same everywhere and nothing is downloaded from the
+internet.
+
+**Language** switches the page between English and **Tiếng Việt**. Labels, buttons, Settings,
+panel titles, check names and status words are translated; names, addresses, logs and the doctor's
+longer advice stay as they are. Translations live in `nodedoctor/static/i18n.js`; corrections are
+welcome.
 
 ## Terminal
 
@@ -355,6 +376,8 @@ most people.
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | empty | Any OpenAI-compatible endpoint |
 | `ALERT_WEBHOOK_URL` | empty | https ntfy topic, Telegram bot sendMessage link with `chat_id`, Discord or Slack webhook for down/recovered alerts |
 | `WEEKLY_SUMMARY` | `off` | `on` sends a 7-day summary to the alert link on Monday from 09:00 |
+| `FONT` | `hermes` | `hermes`, `system`, `system-mono`, `jetbrains`, `cascadia`, `plex` or `source` |
+| `UI_LANGUAGE` | `en` | `en` or `vi` (Tiếng Việt) |
 | `GRAFANA_URL` | empty | http(s) address of your Grafana. Empty: the Grafana button appears when Grafana answers on port 3000 of the Node address |
 | `PUBLIC_HORIZON_URL` | `https://api.mainnet.minepi.com` | Public reference ledger |
 | `CORE_PEERS` | on | Linux helper: peer, consensus and service details read inside the node container (set `off` to disable) |
