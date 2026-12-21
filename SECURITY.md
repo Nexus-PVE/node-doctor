@@ -48,12 +48,19 @@ Only the latest release gets fixes.
   node's own Horizon (port 31401) while the view is open. It keeps ledger numbers, close times
   and transaction and operation counts. It reads no accounts, hashes or transaction contents.
   `CORE_PEERS=off` in `/etc/node-doctor/node-doctor.env` turns it off. The old Pi Desktop option
-  that asked you to open port 11626 has been removed.
+  that asked you to open port 11626 is no longer on the page. Its two variables
+  (`PEER_DETAILS=on` with `CORE_ADMIN_URL`) are still read if someone sets them by hand; they are
+  off by default and not recommended, because they need that port reachable.
 - Terminal: the dashboard only shows an `ssh` command and an `ssh://` link for your own terminal.
   It has no shell, holds no SSH key and runs no commands. The SSH login setting rejects options and
   spaces, so a saved value can't smuggle `-o` flags into the command.
-- Agent: separate listener with two paths, bearer token of at least 24 characters, compared in
-  constant time. `GET /api/agent/facts` is read-only. `POST /api/agent/update` (0.3.3+) leaves the
+- Dashboard requests that do something (save settings, Check now, Ask doctor, alert test,
+  maintenance mode, the Nodes list) must carry a header that only the dashboard's own page can
+  send, and a matching origin, so another web page open in your browser cannot trigger them.
+- Agent: separate listener, bearer token of at least 24 characters, compared in constant time.
+  Four read-only paths: `GET /api/agent/facts`, `/api/agent/report` (7-day history, 0.6.0+),
+  `/api/agent/summary` (for the Nodes page, 0.7.1+) and `/api/agent/history` (last 24 hours for
+  the main page, 0.9.0+). `POST /api/agent/update` (0.3.3+) leaves the
   same empty request file as Update now, so the Pi Desktop app can update the node. It takes no
   version, URL or command: the root service installs only a newer release from the project's
   GitHub main branch. So the token can read facts and trigger that update, nothing else. Plain

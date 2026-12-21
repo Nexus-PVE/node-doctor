@@ -7,6 +7,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import nodedoctor.server as _srv
+_srv.App.CONFIRM_WAIT = 0
 from nodedoctor import alerts, metrics, server, settings
 from nodedoctor.store import Store
 from tests.test_checks import CFG, fake_fetch, up

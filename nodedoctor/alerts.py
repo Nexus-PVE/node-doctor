@@ -14,6 +14,56 @@ from urllib.parse import parse_qs, urlparse
 
 APP = "Linux Node Doctor"
 
+# Alert text per page language (Settings > Appearance > Language). English is the fallback.
+TEXT = {
+    "en": {
+        "generic": "Pi Node {what}", "problem": "has a problem", "ok": "is back to normal",
+        "failing": "Failing: {bad}. Score {score}.", "unknown": "unknown",
+        "recovered": "All checks pass again. Score {score}.",
+        "proto_bad_title": "must update for protocol {new}",
+        "proto_bad": "The Pi network moved from protocol {old} to {new}, but this node supports only up to "
+                     "{sup}. Update the node now or it drops off the network.",
+        "proto_ok_title": "network now on protocol {new}",
+        "proto_ok": "The Pi network moved from protocol {old} to {new}. This node supports it.",
+        "test_title": "test alert", "test": "Alerts from {app} reach this channel.",
+        "weekly_title": "weekly summary",
+        "w_none": "No checks were recorded in the last 7 days.",
+        "w_uptime": "Uptime: {pct}% of checks had no failure.",
+        "w_monitored": "Monitored: {pct}% of the week.",
+        "w_problems": "Problems with your node: {n}", "w_down": ", down {dur} in total.",
+        "w_warn": "Time with warnings: {dur}.",
+        "w_stalls": "Pi network pauses (not your node): {n}.",
+        "w_longest": "Longest: {dur} ({what}).", "w_checks": "checks failing",
+    },
+    "vi": {
+        "generic": "Pi Node {what}", "problem": "đang gặp sự cố", "ok": "đã hoạt động trở lại",
+        "failing": "Mục lỗi: {bad}. Điểm {score}.", "unknown": "không rõ",
+        "recovered": "Tất cả mục kiểm tra đã OK trở lại. Điểm {score}.",
+        "proto_bad_title": "cần cập nhật cho protocol {new}",
+        "proto_bad": "Mạng Pi đã chuyển từ protocol {old} lên {new}, nhưng node này chỉ hỗ trợ tối đa "
+                     "{sup}. Hãy cập nhật node ngay, nếu không node sẽ rớt khỏi mạng.",
+        "proto_ok_title": "mạng đã chuyển sang protocol {new}",
+        "proto_ok": "Mạng Pi đã chuyển từ protocol {old} lên {new}. Node này có hỗ trợ.",
+        "test_title": "cảnh báo thử", "test": "Cảnh báo từ {app} đã tới được kênh này.",
+        "weekly_title": "báo cáo tuần",
+        "w_none": "Không có lần kiểm tra nào được ghi nhận trong 7 ngày qua.",
+        "w_uptime": "Uptime: {pct}% lần kiểm tra không lỗi.",
+        "w_monitored": "Thời gian giám sát: {pct}% của tuần.",
+        "w_problems": "Sự cố của node: {n}", "w_down": ", tổng thời gian down {dur}.",
+        "w_warn": "Thời gian có cảnh báo: {dur}.",
+        "w_stalls": "Số lần mạng Pi tạm ngưng (không phải do node): {n}.",
+        "w_longest": "Dài nhất: {dur} ({what}).", "w_checks": "có mục kiểm tra lỗi",
+    },
+}
+# Check names in alerts, per language (same wording as the page).
+CHECK_VI = {"Sync": "Đồng bộ", "Peer port": "Cổng peer", "Node API (Horizon)": "API node (Horizon)",
+            "Node container": "Container node", "Peer connections": "Kết nối peer",
+            "Disk space": "Dung lượng ổ đĩa", "Clock sync": "Đồng bộ thời gian"}
+
+
+def _names(labels: list, lang: str) -> list:
+    return [CHECK_VI.get(n, n) for n in labels] if lang == "vi" else list(labels)
+
 
 def kind(url: str) -> str:
     u = urlparse(url)
@@ -61,31 +111,37 @@ def send(url: str, title: str, text: str, level: str = "info", opener=urllib.req
         return False
 
 
-def _dur(s: float) -> str:
+def _dur(s: float, lang: str = "en") -> str:
     s = int(s)
+    m, h, d = ("phút", "giờ", "ngày") if lang == "vi" else ("min", "h", "d")
     if s < 3600:
-        return f"{max(1, s // 60)} min"
+        return f"{max(1, s // 60)} {m}"
     if s < 86400:
-        return f"{s // 3600} h {s % 3600 // 60} min"
-    return f"{s // 86400} d {s % 86400 // 3600} h"
+        return f"{s // 3600} {h} {s % 3600 // 60} {m}"
+    return f"{s // 86400} {d} {s % 86400 // 3600} {h}"
 
 
-def weekly_text(rep: dict) -> str:
+def weekly_text(rep: dict, lang: str = "en") -> str:
     """Plain text for the weekly summary from Store.report()."""
+    t = TEXT.get(lang, TEXT["en"])
     w = rep.get("week") or {}
     if not w.get("n"):
-        return "No checks were recorded in the last 7 days."
+        return t["w_none"]
     node = [i for i in rep.get("incidents", []) if i.get("cause") == "node" and i["start"] >= w["start"]]
     stalls = [i for i in rep.get("incidents", []) if i.get("cause") == "network" and i["start"] >= w["start"]]
     span = max(1, rep["now"] - w["start"])
-    lines = [f"Uptime: {w['uptime']}% of checks passed.",
-             f"Monitored: {round(100 * w['monitored_s'] / span)}% of the week.",
-             f"Problems with your node: {len(node)}" + (f", down {_dur(sum(i['duration_s'] for i in node))} in total." if node else ".")]
+    lines = [t["w_uptime"].format(pct=w["uptime"]),
+             t["w_monitored"].format(pct=round(100 * w["monitored_s"] / span)),
+             t["w_problems"].format(n=len(node)) + (
+                 t["w_down"].format(dur=_dur(sum(i["duration_s"] for i in node), lang)) if node else ".")]
+    if w.get("warn_s", 0) >= 60:
+        lines.append(t["w_warn"].format(dur=_dur(w["warn_s"], lang)))
     if stalls:
-        lines.append(f"Pi network pauses (not your node): {len(stalls)}.")
+        lines.append(t["w_stalls"].format(n=len(stalls)))
     if node:
         worst = max(node, key=lambda i: i["duration_s"])
-        lines.append(f"Longest: {_dur(worst['duration_s'])} ({', '.join(worst.get('checks') or []) or 'checks failing'}).")
+        lines.append(t["w_longest"].format(dur=_dur(worst["duration_s"], lang),
+                                           what=", ".join(_names(worst.get("checks") or [], lang)) or t["w_checks"]))
     return "\n".join(lines)
 
 
@@ -96,15 +152,18 @@ class Alerter:
     also have lasted `min_s` seconds before the first message.
     """
 
-    def __init__(self, url: str, after: int = 3, sender=send, name: str = "", min_s: float = 120.0, clock=time.time):
+    def __init__(self, url: str, after: int = 3, sender=send, name: str = "", min_s: float = 120.0, clock=time.time,
+                 lang: str = "en"):
         self.url, self.after, self.sender = url, max(1, after), sender
         self.name, self.min_s, self.clock = name, min_s, clock
+        self.lang = lang if lang in TEXT else "en"
+        self.t = TEXT[self.lang]
         self.fails = 0
         self.since: float | None = None
         self.alerted = False
 
     def _title(self, what: str) -> str:
-        return f"{self.name}: {what}" if self.name else f"Pi Node {what}"
+        return f"{self.name}: {what}" if self.name else self.t["generic"].format(what=what)
 
     def observe(self, report: dict) -> str | None:
         if not self.url:
@@ -114,17 +173,17 @@ class Alerter:
             self.fails += 1
             self.since = self.since or now
             if self.fails >= self.after and now - self.since >= self.min_s and not self.alerted:
-                bad = [c["label"] for c in report["checks"] if c["status"] == "fail"]
-                text = f"Failing: {', '.join(bad) or 'unknown'}. Score {report['score']}. ({APP})"
+                bad = _names([c["label"] for c in report["checks"] if c["status"] == "fail"], self.lang)
+                text = self.t["failing"].format(bad=", ".join(bad) or self.t["unknown"], score=report["score"]) + f" ({APP})"
                 self.alerted = True
-                self.sender(self.url, self._title("has a problem"), text, "problem")
+                self.sender(self.url, self._title(self.t["problem"]), text, "problem")
                 return text
         else:
             self.fails, self.since = 0, None
             if self.alerted:
                 self.alerted = False
-                text = f"All checks pass again. Score {report['score']}. ({APP})"
-                self.sender(self.url, self._title("is back to normal"), text, "ok")
+                text = self.t["recovered"].format(score=report["score"]) + f" ({APP})"
+                self.sender(self.url, self._title(self.t["ok"]), text, "ok")
                 return text
         return None
 
@@ -133,18 +192,17 @@ class Alerter:
         if not self.url or new <= old:
             return None
         if supported is not None and supported < new:
-            text = (f"The Pi network moved from protocol {old} to {new}, but this node supports only up to "
-                    f"{supported}. Update the node now or it drops off the network. ({APP})")
-            self.sender(self.url, self._title("must update for protocol " + str(new)), text, "problem")
+            text = self.t["proto_bad"].format(old=old, new=new, sup=supported) + f" ({APP})"
+            self.sender(self.url, self._title(self.t["proto_bad_title"].format(new=new)), text, "problem")
         else:
-            text = f"The Pi network moved from protocol {old} to {new}. This node supports it. ({APP})"
-            self.sender(self.url, self._title(f"network now on protocol {new}"), text, "info")
+            text = self.t["proto_ok"].format(old=old, new=new) + f" ({APP})"
+            self.sender(self.url, self._title(self.t["proto_ok_title"].format(new=new)), text, "info")
         return text
 
     def test(self) -> bool:
-        return bool(self.url) and self.sender(self.url, self._title("test alert"),
-                                             f"Alerts from {APP} reach this channel.", "info")
+        return bool(self.url) and self.sender(self.url, self._title(self.t["test_title"]),
+                                             self.t["test"].format(app=APP), "info")
 
     def weekly(self, rep: dict) -> bool:
-        return bool(self.url) and self.sender(self.url, self._title("weekly summary"),
-                                             weekly_text(rep) + f"\n({APP})", "info")
+        return bool(self.url) and self.sender(self.url, self._title(self.t["weekly_title"]),
+                                             weekly_text(rep, self.lang) + f"\n({APP})", "info")

@@ -6,6 +6,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+import nodedoctor.server as _srv
+_srv.App.CONFIRM_WAIT = 0
 from nodedoctor import server, settings
 
 STATIC = Path(server.__file__).parent / "static"
@@ -78,10 +80,35 @@ class VietnameseTest(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_samples(self):
-        got = self.run_js("console.log(JSON.stringify(['Settings','1 ledger behind','all 10 checks OK · healthy 98.9% of 24 h',"
+        got = self.run_js("console.log(JSON.stringify(['Settings','1 ledger behind','all 10 checks OK · uptime 98.9% of 24 h',"
                           "'my-node-name','  Save  '].map(s=>I18N.translate(s))))")
-        self.assertEqual(got, ["Cài đặt", "chậm 1 ledger", "10/10 mục kiểm tra OK · ổn định 98.9% trong 24 giờ",
+        self.assertEqual(got, ["Cài đặt", "chậm 1 ledger", "10/10 mục kiểm tra OK · uptime 98.9% trong 24 giờ",
                                None, "  Lưu  "])
+
+    def test_composed_texts(self):
+        cases = {
+            "failing 4 min · warnings 13.7 h": "lỗi 4 phút · cảnh báo 13.7 giờ",
+            "uptime 99.9% · 0 incidents · warnings 13.7 h (Đồng bộ) · monitored 24.0 h":
+                "uptime 99.9% · 0 sự cố · cảnh báo 13.7 giờ (Đồng bộ) · giám sát 24.0 giờ",
+            "105 kB/s in · 102 kB/s out": "105 kB/s vào · 102 kB/s ra",
+            "up 14d 9h": "uptime 14d 9h",
+            "Score 55. Needs attention: Sync, Peer port.": "Điểm 55. Cần xem: Đồng bộ, Cổng peer.",
+        }
+        got = self.run_js("console.log(JSON.stringify(%s.map(s=>I18N.translate(s))))" % json.dumps(list(cases)))
+        self.assertEqual(got, list(cases.values()))
+
+    def test_doctor_and_check_texts_have_vietnamese(self):
+        """Every sentence the doctor's rules and the alerts' check names can show is translated."""
+        from nodedoctor import doctor
+        texts = {s for by in doctor.RULES.values() for steps in by.values() for s in steps}
+        texts |= set(doctor.UNREACHABLE_STEPS) | set(doctor.STALL_STEPS)
+        for level in ({"checks": [], "score": 100},
+                      {"checks": [{"id": "sync", "label": "Sync", "status": "fail"}], "score": 40},
+                      {"unreachable": True, "node": "192.168.1.20"},
+                      {"checks": [], "score": 90, "info": {"network_stall_s": 300}}):
+            texts.add(doctor.rule_diagnosis(level)["summary"])
+        got = self.run_js("console.log(JSON.stringify(%s.filter(s=>I18N.translate(s)===null)))" % json.dumps(sorted(texts)))
+        self.assertEqual(got, [])
 
     def test_english_page_never_shows_vietnamese(self):
         # t() is what app.js uses for text it builds itself (e.g. "Saved." after Save).

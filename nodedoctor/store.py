@@ -7,6 +7,8 @@ import sqlite3
 import threading
 import time
 
+from .checks import why as checks_why
+
 KEEP_SECONDS = 7 * 24 * 3600
 
 
@@ -24,18 +26,30 @@ class Store:
             self._db.execute("ALTER TABLE samples ADD COLUMN stall INTEGER DEFAULT 0")
         if "maint" not in cols:  # added in 0.7.2: taken during maintenance mode
             self._db.execute("ALTER TABLE samples ADD COLUMN maint INTEGER DEFAULT 0")
+        if "why" not in cols:    # added in 0.9.0: which checks were behind a warn or fail level
+            self._db.execute("ALTER TABLE samples ADD COLUMN why TEXT DEFAULT ''")
+            # Older samples kept their full report, so their reason can still be worked out.
+            for t, lvl, stall, rep in self._db.execute(
+                    "SELECT t, level, stall, report FROM samples WHERE level IN ('warn', 'fail')").fetchall():
+                try:
+                    w = checks_why(json.loads(rep).get("checks") or [], lvl, bool(stall))
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                if w:
+                    self._db.execute("UPDATE samples SET why = ? WHERE t = ?", (w, t))
         self._db.execute("CREATE TABLE IF NOT EXISTS disks (t REAL, path TEXT, free REAL, total REAL)")
         self._db.commit()
 
     def add(self, report: dict) -> None:
         stall = 1 if (report.get("info") or {}).get("network_stall_s") else 0
         maint = 1 if report.get("maintenance") else 0
+        why = checks_why(report.get("checks") or [], report["level"], bool(stall))
         with self._lock:
             self._db.execute(
-                "INSERT OR REPLACE INTO samples (t, score, level, local_ledger, public_ledger, lag, report, stall, maint)"
-                " VALUES (?,?,?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO samples (t, score, level, local_ledger, public_ledger, lag, report, stall, maint, why)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (report["checked_at"], report["score"], report["level"], report["local_ledger"],
-                 report["public_ledger"], report["lag"], json.dumps(report), stall, maint),
+                 report["public_ledger"], report["lag"], json.dumps(report), stall, maint, why),
             )
             self._db.execute("DELETE FROM samples WHERE t < ?", (time.time() - KEEP_SECONDS,))
             self._db.commit()
@@ -92,10 +106,10 @@ class Store:
     def history(self, since_seconds: float = 24 * 3600) -> list[dict]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT t, score, level, local_ledger, public_ledger, lag, maint FROM samples"
+                "SELECT t, score, level, local_ledger, public_ledger, lag, maint, why FROM samples"
                 " WHERE t >= ? ORDER BY t", (time.time() - since_seconds,)
             ).fetchall()
-        keys = ("t", "score", "level", "local_ledger", "public_ledger", "lag", "maint")
+        keys = ("t", "score", "level", "local_ledger", "public_ledger", "lag", "maint", "why")
         return [dict(zip(keys, r)) for r in rows]
 
     def uptime(self, since_seconds: float = 24 * 3600) -> float | None:
@@ -118,10 +132,10 @@ class Store:
         gap = max(3 * interval, 900)
         today = (now + utc_offset_s) // 86400 * 86400 - utc_offset_s
         with self._lock:
-            rows = self._db.execute("SELECT t, level, stall, maint FROM samples WHERE t >= ? AND t <= ? ORDER BY t", (t0, now)).fetchall()
+            rows = self._db.execute("SELECT t, level, stall, maint, why FROM samples WHERE t >= ? AND t <= ? ORDER BY t", (t0, now)).fetchall()
 
         def counter(start: float) -> dict:
-            return {"start": start, "n": 0, "ok": 0, "warn": 0, "fail": 0, "monitored_s": 0}
+            return {"start": start, "n": 0, "ok": 0, "warn": 0, "fail": 0, "monitored_s": 0, "warn_s": 0, "warn_why": {}}
         buckets = [counter(today - (days - 1 - i) * 86400) for i in range(days)]
         day, week = counter(now - 86400), counter(t0)
         incidents: list[dict] = []
@@ -131,7 +145,8 @@ class Store:
         prev = None
         maint_s = 0.0
         last_maint = None
-        for t, lvl, stall, maint in rows:
+        prev_lvl, prev_why = None, ""
+        for t, lvl, stall, maint, why in rows:
             if maint:
                 # Planned work: neither healthy nor down. Skipping the sample leaves a gap, so a
                 # long maintenance window ends an open incident like "not monitored" time does.
@@ -148,6 +163,11 @@ class Store:
                 b[lvl if lvl in ("ok", "fail") else "warn"] += 1
                 if prev is not None and not gapped:
                     b["monitored_s"] += t - prev
+                    if prev_lvl not in ("ok", "fail"):      # time spent with a warning, and why
+                        b["warn_s"] += t - prev
+                        for w in (prev_why or "").split(","):
+                            if w:
+                                b["warn_why"][w] = b["warn_why"].get(w, 0) + (t - prev)
             if gapped and cur:
                 cur.update(end=prev, cut=True)
                 incidents.append(cur)
@@ -168,7 +188,7 @@ class Store:
                 cur["end"] = t
                 incidents.append(cur)
                 cur = None
-            prev = t
+            prev, prev_lvl, prev_why = t, lvl, why
         for run, into in ((cur, incidents), (scur, stalls)):
             if run:
                 if now - prev > gap:
@@ -202,6 +222,8 @@ class Store:
         for b in buckets + [day, week]:
             b["monitored_s"] = round(min(b["monitored_s"], 86400 if b in buckets else now - b["start"]))
             b["uptime"] = None if not b["n"] else round(100 * (b["n"] - b["fail"]) / b["n"], 2)
+            b["warn_s"] = round(b["warn_s"])
+            b["warn_why"] = [k for k, _ in sorted(b["warn_why"].items(), key=lambda kv: -kv[1])][:3]
             ends = [(stop(i), i["start"]) for i in incidents if i["cause"] == "node"]
             hi = b["start"] + 86400 if b in buckets else now
             over = [(min(e, hi), max(st, b["start"])) for e, st in ends if e >= b["start"] and st < hi]

@@ -35,7 +35,7 @@ fields:
     label: Agent token
     type: password
     preserve_if_blank: true
-    help: The token the agent installer printed. It only allows reading health facts.
+    help: The token the agent installer printed. It allows reading the node's health facts and history, and asking the node to update Node Doctor. Keep it private.
   - name: CHECK_INTERVAL
     label: How often to check
     type: select

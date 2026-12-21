@@ -134,7 +134,7 @@ def seed_history(store: Store, now: float) -> None:
         level = "ok" if lag <= 10 else "warn" if lag <= 60 else "fail"
         store.add({"checked_at": t, "score": 100 if level == "ok" else 75 if level == "warn" else 25,
                    "level": level, "local_ledger": _ledger(t) - lag, "public_ledger": _ledger(t), "lag": lag,
-                   "checks": [{"id": "sync", "label": "Sync", "status": "fail"}] if level == "fail" else []})
+                   "checks": [] if level == "ok" else [{"id": "sync", "label": "Sync", "status": level}]})
 
 
 class DemoApp(App):

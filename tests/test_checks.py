@@ -7,6 +7,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import nodedoctor.server as _srv
+_srv.App.CONFIRM_WAIT = 0
 from nodedoctor import alerts, checks, doctor, server
 from nodedoctor.store import Store
 
@@ -59,6 +61,35 @@ class ChecksTest(unittest.TestCase):
     def test_lagging_warns(self):
         r = checks.run_checks(CFG, fake_fetch(local=1000, public=1030), up, now=1)
         self.assertEqual(r.level, "warn")
+
+    def test_archive_up_to_date(self):
+        r = checks.run_checks(CFG, fake_fetch(local=1000, hist=959), up, now=1)
+        c = next(c for c in r.checks if c.id == "history")
+        self.assertEqual(c.status, "ok")
+        self.assertIn("up to date (41 ledgers behind the node)", c.detail)
+        self.assertEqual(r.info["archive_behind"], 41)
+
+    def test_archive_stopped_publishing_warns_but_node_stays_ok(self):
+        r = checks.run_checks(CFG, fake_fetch(local=1000, hist=703), up, now=1)
+        c = next(c for c in r.checks if c.id == "history")
+        self.assertEqual(c.status, "warn")
+        self.assertIn("Not publishing", c.detail)
+        self.assertIn("297 ledgers (4 checkpoints)", c.detail)
+        self.assertEqual(r.level, "ok", "the archive is optional: no alert")
+        from nodedoctor import metrics
+        text = metrics.render({"version": "1", "report": {"info": r.info}})
+        self.assertIn("node_doctor_history_archive_lag_ledgers 297", text)
+
+    def test_archive_not_judged_without_node_ledger(self):
+        r = checks.run_checks(CFG, fake_fetch(hist=640, horizon_up=False, public=700), up, now=1)
+        c = next(c for c in r.checks if c.id == "history")
+        self.assertEqual(c.status, "ok")
+        self.assertNotIn("archive_behind", r.info)
+
+    def test_archive_boundary_is_three_checkpoints(self):
+        ok, _ = checks.history_fresh(checks.Check("history", "History archive", "ok", "x", 1), 1000, 1191)
+        warn, _ = checks.history_fresh(checks.Check("history", "History archive", "ok", "x", 1), 1000, 1192)
+        self.assertEqual((ok.status, warn.status), ("ok", "warn"))
 
     def test_peer_closed_fails(self):
         r = checks.run_checks(CFG, fake_fetch(), down, now=1)
@@ -139,7 +170,8 @@ class StoreAndServerTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def get(self, path, method="GET"):
-        req = urllib.request.Request(self.base + path, method=method, data=b"" if method == "POST" else None)
+        req = urllib.request.Request(self.base + path, method=method, data=b"{}" if method == "POST" else None,
+                                     headers={"X-Node-Doctor": "settings", "Content-Type": "application/json"} if method == "POST" else {})
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, r.headers, r.read()
 

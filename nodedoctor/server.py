@@ -23,7 +23,7 @@ from . import alerts, checks, doctor, fleet, metrics, selfupdate, settings, syst
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.8.1"
+VERSION = "0.9.0"
 STORE_EVERY = 15.0   # seconds between stored samples when checks run faster
 PUBLIC_EVERY = 10.0  # seconds between asks to the public Pi API
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
@@ -200,12 +200,14 @@ def make_agent_handler(app: "App"):
 
         def do_GET(self):  # noqa: N802
             path = self.path.split("?", 1)[0]
-            if path not in ("/api/agent/facts", "/api/agent/report", "/api/agent/summary"):
+            if path not in ("/api/agent/facts", "/api/agent/report", "/api/agent/summary", "/api/agent/history"):
                 return self._send(404, {"error": "not found"})
             if not self._authorised():
                 return self._send(401, {"error": "token required"})
             if path == "/api/agent/summary":
                 return self._send(200, app.summary())
+            if path == "/api/agent/history":
+                return self._send(200, app.history_view(local_only=True))
             if path == "/api/agent/report":
                 tz = self.path.partition("?")[2].partition("tz=")[2].split("&")[0]
                 return self._send(200, app.agent_report(int(tz) if tz.lstrip("-").isdigit() and len(tz) < 6 else 0))
@@ -225,6 +227,21 @@ def make_agent_handler(app: "App"):
             return self._send(200, app.local_update_state())
 
     return AgentHandler
+
+
+def thin(samples: list, every: float = 60.0) -> list:
+    """Fewer points for the page: every change of level or reason, every clear move of the lag,
+    and otherwise one sample per `every` seconds. Checks every 3 s store 5,760 samples a day."""
+    out: list = []
+    for s in samples:
+        last = out[-1] if out else None
+        if (last is None or s["t"] - last["t"] >= every or s["level"] != last["level"]
+                or s.get("why") != last.get("why")
+                or abs((s.get("lag") or 0) - (last.get("lag") or 0)) >= 5):
+            out.append(s)
+    if samples and out[-1] is not samples[-1]:
+        out.append(samples[-1])
+    return out
 
 
 def public_facts(facts: dict | None) -> dict | None:
@@ -248,6 +265,7 @@ class App:
         self._last_report: dict | None = None       # newest check, also when not stored
         self._stored: tuple[float, str] | None = None  # (time, level) of the last stored sample
         self._pub_cache: dict = {}
+        self._pub_seen: tuple | None = None   # (public ledger, monotonic time it was first seen)
         self._nodes_cache: tuple[float, list] | None = None
         self._maint: float | None = None   # maintenance mode end (inf = until ended), read lazily
         self._grafana: tuple[float, str | None] = (0.0, None)  # (when looked, host Grafana answered on)
@@ -262,7 +280,8 @@ class App:
         self.alerter = self._make_alerter()
 
     def _make_alerter(self) -> alerts.Alerter:
-        return alerts.Alerter(self.cfg.get("alert_url", ""), name=self.cfg.get("node_name", ""))
+        return alerts.Alerter(self.cfg.get("alert_url", ""), name=self.cfg.get("node_name", ""),
+                              lang=self.cfg.get("lang", "en"))
 
     def test_alert(self) -> dict:
         if not self.cfg.get("alert_url"):
@@ -351,7 +370,7 @@ class App:
                 msg = "The agent refused the token. Copy AGENT_TOKEN from /etc/node-doctor/node-doctor.env again."
             else:
                 msg = (f"Can't reach the Linux node agent at {host} ({type(e).__name__}). If the node's "
-                       "IP address changed, update it in Config; a DHCP reservation in your router keeps it fixed.")
+                       "IP address changed, update it in Settings; a DHCP reservation in your router keeps it fixed.")
             data = {"error": msg}
         self._remote_cache = (now, data)
         return data
@@ -387,8 +406,8 @@ class App:
         fresh = load_config({**os.environ, **values}, resolve=True)
         tok = str(new.get("REMOTE_AGENT_TOKEN") or "") if isinstance(new, dict) else ""
         if tok and tok != "-" and not fresh.get("agent_url"):
-            raise ValueError("Enter the Node address (the Linux node's IP) too. "
-                             "The token is only used to talk to the agent on that machine.")
+            raise settings.FieldError("Enter the Node address (the Linux node's IP) too. "
+                                      "The token is only used to talk to the agent on that machine.", "NODE_HOST")
         settings.save(self.cfg["data_dir"], values)
         # Same base on both sides, so only the user's own change can move the target.
         old = load_config({**os.environ, **before}, resolve=True)
@@ -399,6 +418,7 @@ class App:
             self.cfg[k] = fresh[k]
         self.alerter = self._make_alerter()
         self._remote_cache = None
+        self._hist_view = None
         if old.get("interval") != fresh.get("interval"):
             self._wake.set()   # don't sit out the rest of the old interval
         if moved:
@@ -418,6 +438,7 @@ class App:
             host = (self.host() or {}).get("hostname", "") or host
         return {"target": host, "set": False}
 
+    CONFIRM_WAIT = 1.5   # seconds before the second look that confirms a new failure
     LOOPBACK = ("127.0.0.1", "localhost", "::1", "")
     GRAFANA_PORT = 3000
     GRAFANA_EVERY = 60
@@ -616,8 +637,21 @@ class App:
                                      expect_inbound=self.cfg.get("expect_inbound", True),
                                      disk_trend=self.disk_trend())
         prev = self._last_report or self.store.latest()
-        report = checks.run_checks(self.cfg, self._fetch_checks, self.probe, extra=extra,
-                                   prev_public=(prev or {}).get("public_ledger")).to_dict()
+
+        def run() -> dict:
+            seen = self._pub_seen
+            rep = checks.run_checks(self.cfg, self._fetch_checks, self.probe, extra=extra,
+                                    prev_public=seen[0] if seen else None,
+                                    public_same_s=time.monotonic() - seen[1] if seen else None).to_dict()
+            led = rep.get("public_ledger")
+            if led is not None and (seen is None or led != seen[0]):
+                self._pub_seen = (led, time.monotonic())
+            return rep
+        report = run()
+        if report["level"] == "fail" and prev and prev.get("level") in ("ok", "warn"):
+            # One missed answer is not an outage: look once more before calling it a failure.
+            self._stop.wait(self.CONFIRM_WAIT)
+            report = run()
         maint = self.maintenance()
         if maint["on"]:
             report["maintenance"] = True
@@ -661,14 +695,52 @@ class App:
             self._wake.wait(self.cfg["interval"])
             self._wake.clear()
 
+    HISTORY_EVERY = 5.0   # seconds a 24 h view is reused (20 s for the one read from an agent)
+
+    def history_view(self, local_only: bool = False) -> dict:
+        """The last 24 hours for the main page: samples (thinned to about one a minute plus every
+        change of level), the share of checks without a failure and how long was monitored.
+
+        Via an agent the node's own 24 hours are used when the agent has them (0.9.0+), like
+        the 7-day History: the node watches itself all the time, this copy only while it runs."""
+        now = time.time()
+        remote = bool(self.cfg.get("agent_url")) and not local_only
+        cached = getattr(self, "_hist_view", None)
+        if cached and cached[0] == remote and now - cached[1] < (20.0 if remote else self.HISTORY_EVERY):
+            return cached[2]
+        out = None
+        if remote:
+            try:
+                got = self.agent_fetch(self.cfg["agent_url"] + "/api/agent/history",
+                                       self.cfg.get("remote_token", ""), self.cfg.get("timeout", 4))
+                if isinstance(got, dict) and isinstance(got.get("samples"), list):
+                    keys = ("t", "score", "level", "local_ledger", "public_ledger", "lag", "maint", "why")
+                    samples = [{k: s.get(k) for k in keys} for s in got["samples"][:5000]
+                               if isinstance(s, dict) and isinstance(s.get("t"), (int, float))
+                               and s.get("level") in ("ok", "warn", "fail", "unknown")]
+                    up = got.get("uptime_24h")
+                    out = {"samples": samples, "source": "node",
+                           "uptime_24h": up if isinstance(up, (int, float)) and not isinstance(up, bool) else None,
+                           "monitored_seconds": int(got.get("monitored_seconds") or 0)}
+            except Exception:  # noqa: BLE001 - older agent or unreachable: this copy's own history
+                out = None
+        if out is None:
+            hist = self.store.history()
+            live = [s for s in hist if not s.get("maint")]
+            up = (sum(1 for s in live if s["level"] != "fail") / len(live)) if live else None
+            span = (hist[-1]["t"] - hist[0]["t"]) if len(hist) > 1 else 0
+            out = {"samples": thin(hist), "source": "this copy" if self.cfg.get("agent_url") else "node",
+                   "uptime_24h": None if up is None else round(up * 100, 1), "monitored_seconds": round(span)}
+        self._hist_view = (remote, now, out)
+        return out
+
     def status(self) -> dict:
         latest = self._last_report or self.store.latest() or self.check_once()
-        up = self.store.uptime()
-        hist = self.store.history()
-        span = (hist[-1]["t"] - hist[0]["t"]) if len(hist) > 1 else 0
+        hv = self.history_view()
         return {"version": VERSION, "report": latest, "now": time.time(),
-                "uptime_24h": None if up is None else round(up * 100, 1),
-                "monitored_seconds": round(span),
+                "uptime_24h": hv["uptime_24h"],
+                "monitored_seconds": hv["monitored_seconds"],
+                "history_source": hv["source"],
                 "interval": self.cfg["interval"],
                 "ai": "ai" if self.cfg["ai_base_url"] else "rules",
                 "node_name": self.cfg.get("node_name", ""),
@@ -730,9 +802,9 @@ class App:
         return out
 
     def diagnose(self) -> dict:
-        report = self.store.latest() or self.check_once()
+        report = self._last_report or self.store.latest() or self.check_once()
         up = self.store.uptime()
-        hint = "" if up is None else f"Healthy {up * 100:.0f}% of the last 24 hours."
+        hint = "" if up is None else f"{up * 100:.0f}% of the checks in the last 24 hours had no failure."
         return doctor.ai_diagnosis(report, self.cfg, hint)
 
 
@@ -790,7 +862,8 @@ def make_handler(app: App):
                 tz = self.path.partition("?")[2].partition("tz=")[2].split("&")[0]
                 return self._json(app.history_report(int(tz) if tz.lstrip("-").isdigit() and len(tz) < 6 else 0))
             if path == "/api/history":
-                return self._json({"samples": app.store.history()})
+                hv = app.history_view()
+                return self._json({"samples": hv["samples"], "source": hv["source"]})
             if path == "/metrics":
                 return self._send(200, metrics.render(app.status()).encode(), "text/plain; version=0.0.4; charset=utf-8")
             if path == "/healthz":
@@ -824,7 +897,7 @@ def make_handler(app: App):
             except PermissionError as e:
                 return self._json({"error": str(e)}, 403)
             except ValueError as e:
-                return self._json({"error": str(e)}, 400)
+                return self._json({"error": str(e), "field": getattr(e, "field", "")}, 400)
 
         def _change_nodes(self):
             if not self._same_origin():
@@ -841,10 +914,12 @@ def make_handler(app: App):
 
         def _post(self):
             path = self.path.split("?", 1)[0]
-            if path == "/api/check":
-                return self._json(app.check_once())
-            if path == "/api/diagnose":
-                return self._json(app.diagnose())
+            if path in ("/api/check", "/api/diagnose"):
+                # Like every other POST: only this page may ask (no other web page can make the
+                # app run checks or send results to the AI model you chose).
+                if not self._same_origin():
+                    return self._json({"error": "Forbidden"}, 403)
+                return self._json(app.check_once() if path == "/api/check" else app.diagnose())
             if path == "/api/settings":
                 return self._save_settings()
             if path == "/api/nodes":

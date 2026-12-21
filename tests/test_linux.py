@@ -9,6 +9,8 @@ import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
+import nodedoctor.server as _srv
+_srv.App.CONFIRM_WAIT = 0
 from nodedoctor import checks, collect, doctor, server, settings, system
 from nodedoctor.store import Store
 
@@ -962,8 +964,11 @@ class NetworkViewTest(unittest.TestCase):
             ts = datetime.fromtimestamp(now - age, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             return {"history_latest_ledger": led, "history_latest_ledger_closed_at": ts}
         self.assertIsNone(checks.network_stall(root(10, 5), None, now))
-        self.assertEqual(checks.network_stall(root(300, 5), None, now), 300)
+        self.assertIsNone(checks.network_stall(root(300, 5), None, now))   # first look: nothing to compare with
         self.assertEqual(checks.network_stall(root(300, 5), 5, now), 300)
+        self.assertEqual(checks.network_stall(root(300, 5), 5, now, same_s=75), 300)
+        # Watched standing still for only 9 s (fast checks, cached answer): not a stall yet.
+        self.assertIsNone(checks.network_stall(root(300, 5), 5, now, same_s=9))
         self.assertIsNone(checks.network_stall(root(300, 6), 5, now))   # it moved: this clock is wrong, not the network
         self.assertIsNone(checks.network_stall(None, 5, now))
 
