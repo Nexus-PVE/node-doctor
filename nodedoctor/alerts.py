@@ -25,6 +25,18 @@ TEXT = {
                      "{sup}. Update the node now or it drops off the network.",
         "proto_ok_title": "network now on protocol {new}",
         "proto_ok": "The Pi network moved from protocol {old} to {new}. This node supports it.",
+        "q_set_title": "quorum set changed",
+        "q_set": "This node's quorum set changed: {old}, now {new}. That is normal after a node update or a "
+                 "configuration change. If you made neither, look at the node's configuration.",
+        "q_same": "This node's quorum set changed: other validators, still {new}. That is normal after a node "
+                  "update or a configuration change. If you made neither, look at the node's configuration.",
+        "q_n": "{n} validators", "q_f": "{n} validators (stops if {f} fail)",
+        "q_split_title": "quorum groups no longer overlap",
+        "q_split": "The node reports that the validator groups it depends on no longer all overlap, so the "
+                   "network could split. This comes from validator configurations across the network, not "
+                   "from a fault on this machine.",
+        "q_joined_title": "quorum groups overlap again",
+        "q_joined": "The node reports that all validator groups it depends on overlap again.",
         "test_title": "test alert", "test": "Alerts from {app} reach this channel.",
         "weekly_title": "weekly summary",
         "w_none": "No checks were recorded in the last 7 days.",
@@ -44,6 +56,17 @@ TEXT = {
                      "{sup}. Hãy cập nhật node ngay, nếu không node sẽ rớt khỏi mạng.",
         "proto_ok_title": "mạng đã chuyển sang protocol {new}",
         "proto_ok": "Mạng Pi đã chuyển từ protocol {old} lên {new}. Node này có hỗ trợ.",
+        "q_set_title": "quorum set đã thay đổi",
+        "q_set": "Quorum set của node này đã thay đổi: trước là {old}, nay là {new}. Điều này bình thường sau khi "
+                 "cập nhật node hoặc đổi cấu hình. Nếu bạn không làm cả hai, hãy xem lại cấu hình của node.",
+        "q_same": "Quorum set của node này đã thay đổi: đổi validator, vẫn là {new}. Điều này bình thường sau khi "
+                  "cập nhật node hoặc đổi cấu hình. Nếu bạn không làm cả hai, hãy xem lại cấu hình của node.",
+        "q_n": "{n} validator", "q_f": "{n} validator (dừng nếu {f} validator lỗi)",
+        "q_split_title": "các nhóm quorum không còn giao nhau",
+        "q_split": "Node báo rằng các nhóm validator mà nó phụ thuộc không còn giao nhau hết, nên mạng có thể "
+                   "bị tách đôi. Nguyên nhân nằm ở cấu hình validator trên toàn mạng, không phải lỗi của máy này.",
+        "q_joined_title": "các nhóm quorum đã giao nhau trở lại",
+        "q_joined": "Node báo rằng mọi nhóm validator mà nó phụ thuộc đã giao nhau trở lại.",
         "test_title": "cảnh báo thử", "test": "Cảnh báo từ {app} đã tới được kênh này.",
         "weekly_title": "báo cáo tuần",
         "w_none": "Không có lần kiểm tra nào được ghi nhận trong 7 ngày qua.",
@@ -197,6 +220,26 @@ class Alerter:
         else:
             text = self.t["proto_ok"].format(old=old, new=new) + f" ({APP})"
             self.sender(self.url, self._title(self.t["proto_ok_title"].format(new=new)), text, "info")
+        return text
+
+    def quorum_change(self, event: dict) -> str | None:
+        """A confirmed change of the node's quorum set, or of the wider quorum's safety. A change
+        in the mere size of the wider quorum is listed on the page but not sent."""
+        kind = event.get("kind")
+        if not self.url or kind not in ("set", "split", "joined"):
+            return None
+        if kind == "set":
+            def say(s):
+                return (self.t["q_n"].format(n=s["total"]) if s.get("fail_at") is None
+                        else self.t["q_f"].format(n=s["total"], f=s["fail_at"]))
+            old, new = event["old"], event["new"]
+            text = (self.t["q_same"].format(new=say(new)) if old == new
+                    else self.t["q_set"].format(old=say(old), new=say(new)))
+            level = "info"
+        else:
+            text, level = self.t[f"q_{kind}"], "problem" if kind == "split" else "ok"
+        text += f" ({APP})"
+        self.sender(self.url, self._title(self.t[f"q_{kind}_title"]), text, level)
         return text
 
     def test(self) -> bool:

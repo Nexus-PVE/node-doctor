@@ -160,6 +160,10 @@ class DemoApp(App):
         v["cpus"] = 4
         return v
 
+    def quorum_view(self, local_only: bool = False) -> dict:
+        now = time.time()
+        return {"since": now - 6 * 86400, "events": [{"t": now - 2 * 86400 - 5400, "kind": "nodes", "old": 7, "new": 8}]}
+
     def nodes_view(self) -> dict:
         v = super().nodes_view()
         now = v["now"]

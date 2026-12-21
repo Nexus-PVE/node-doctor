@@ -358,6 +358,8 @@ def network_view(ledgers: Any, fee: Any, core: dict | None = None) -> dict:
         keep = ("quorum", "network", "apply_ms", "apply_p99_ms", "publish_ok", "publish_fail", "bytes_in_s",
                 "bytes_out_s", "contract_tx_max", "upgrade_pending", "protocol", "at")
         out["core"] = {k: core[k] for k in keep if k in core}
+        if isinstance(out["core"].get("quorum"), dict):    # the set's hash is only for the change watch
+            out["core"]["quorum"] = {k: v for k, v in out["core"]["quorum"].items() if k != "hash"}
     return {k: v for k, v in out.items() if v is not None}
 
 

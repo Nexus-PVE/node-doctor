@@ -556,6 +556,24 @@ function renderNetwork(d) {
     if (q.lag_ms !== undefined) b.push(["this node", `${q.lag_ms} ms behind the validators`]);
     const nw = c.network || {};
     if (nw.nodes !== undefined) b.push(["wider quorum", `${nw.nodes} nodes${nw.intersection === true ? " · all groups overlap (safe)" : nw.intersection === false ? " · groups do not overlap" : ""}`, nw.intersection === false ? "fail" : ""]);
+    const qw = d.quorum_watch;
+    if (qw && typeof qw.since === "number") {
+      const when = (t) => new Date(t * 1000).toLocaleString(LOC(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      const events = (qw.events || []).slice(-3).reverse();
+      if (!events.length) b.push(["quorum changes", `none since ${when(qw.since)}`]);
+      for (const e of events) {
+        let text = "", cls = "";
+        if (e.kind === "set") {
+          const same = e.old.total === e.new.total && e.old.fail_at === e.new.fail_at;
+          text = same ? `quorum set: other validators, still ${e.new.total}`
+            : `quorum set: ${e.old.total} → ${e.new.total} validators${e.new.fail_at !== null && e.new.fail_at !== undefined ? ` (stops if ${e.new.fail_at} fail)` : ""}`;
+          cls = "warn";
+        } else if (e.kind === "split") { text = "groups stopped overlapping"; cls = "fail"; }
+        else if (e.kind === "joined") text = "groups overlap again";
+        else text = `wider quorum: ${e.old} → ${e.new} nodes`;
+        b.push(["quorum change", `${when(e.t)} · ${text}`, cls]);
+      }
+    }
     if (c.protocol !== undefined) b.push(["protocol", `node supports ${c.protocol}${d.protocol !== undefined ? ` · network runs ${d.protocol}` : ""}`, d.protocol !== undefined && d.protocol > c.protocol ? "fail" : ""]);
     if (c.contract_tx_max !== undefined) b.push(["smart contracts", `at most ${plural(c.contract_tx_max, "contract transaction")} per ledger`]);
     if (c.apply_ms !== undefined) b.push(["ledger apply", `${c.apply_ms} ms typical${c.apply_p99_ms !== undefined ? ` · ${c.apply_p99_ms} ms slowest 1%` : ""}`]);

@@ -138,6 +138,10 @@ def summarise_core(info: dict, peers: dict) -> dict:
                          if isinstance(q.get(k), int) and not isinstance(q.get(k), bool)}
         if isinstance(q.get("phase"), str):
             out["quorum"]["phase"] = q["phase"][:20]
+        # Short hash of the quorum set as stellar-core prints it: says "the set changed" without
+        # saying who is in it.
+        if isinstance(q.get("hash"), str) and re.fullmatch(r"[0-9a-fA-F]{4,64}", q["hash"]):
+            out["quorum"]["hash"] = q["hash"].lower()[:16]
     tr = (i.get("quorum") or {}).get("transitive") if isinstance(i.get("quorum"), dict) else None
     if isinstance(tr, dict):
         out["network"] = {}

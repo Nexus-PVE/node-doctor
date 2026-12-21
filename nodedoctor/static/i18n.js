@@ -188,6 +188,9 @@ const I18N = (() => {
       "Nếu tiếp diễn, hãy khởi động lại container của node vào lúc vắng hoặc tăng RAM cho máy.",
     "The Linux node does not send resource readings yet: update Node Doctor on the node to 0.9.1 or newer.":
       "Node Linux chưa gửi số liệu tài nguyên: hãy cập nhật Node Doctor trên node lên 0.9.1 hoặc mới hơn.",
+    // 0.9.2: quorum changes
+    "quorum changes": "thay đổi quorum", "quorum change": "thay đổi quorum",
+    "groups stopped overlapping": "các nhóm không còn giao nhau", "groups overlap again": "các nhóm đã giao nhau trở lại",
     // 0.9.0: strip, events, History
     "no failures or warnings": "không lỗi, không cảnh báo", "no warnings": "không cảnh báo",
     "all checks OK": "tất cả mục kiểm tra OK", "the node gave no ledger": "node không trả về ledger",
@@ -372,6 +375,11 @@ const I18N = (() => {
       (m, a, r, e, sv) => `${a} đang chạy${r ? `, đã khởi động lại ${r} lần` : ""}${e ? `, ${e} dòng lỗi trong 10 phút` : ""}${sv ? `; ${sv} service đang chạy` : ""}.`],
     [/^Can't reach it \((\w+)\)\.$/, "Không kết nối được ($1)."],
     [/^Version (\S+)\. Could not check for a newer one \(offline, or UPDATE_CHECK=off\)\.$/, "Phiên bản $1. Chưa kiểm tra được bản mới (offline, hoặc UPDATE_CHECK=off)."],
+    // 0.9.2: quorum changes
+    [/^none since ([^·]+)$/, "chưa có, theo dõi từ $1"],
+    [/^quorum set: other validators, still (\d+)$/, "quorum set: đổi validator, vẫn là $1"],
+    [/^quorum set: (\d+) → (\d+) validators(?: \(stops if (\d+) fail\))?$/, (m, a, b, f) => `quorum set: ${a} → ${b} validator${f ? ` (dừng nếu ${f} validator lỗi)` : ""}`],
+    [/^wider quorum: (\d+) → (\d+) nodes$/, "quorum mở rộng: $1 → $2 node"],
     // 0.9.1: Trends
     [/^load \((\d+) cores?\)$/, "tải ($1 core)"],
     [/^(Memory|Swap) use is rising about ([\d.]+) points a day\.$/, (m, a, b) => `Mức dùng ${a === "Memory" ? "RAM" : "swap"} đang tăng khoảng ${b} điểm phần trăm mỗi ngày.`],

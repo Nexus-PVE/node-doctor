@@ -19,11 +19,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import alerts, checks, doctor, fleet, metrics, selfupdate, settings, system
+from . import alerts, checks, doctor, fleet, metrics, quorum, selfupdate, settings, system
 from .store import RES_KEYS, Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 STORE_EVERY = 15.0   # seconds between stored samples when checks run faster
 PUBLIC_EVERY = 10.0  # seconds between asks to the public Pi API
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
@@ -281,6 +281,7 @@ class App:
         self._stop = threading.Event()
         self._wake = threading.Event()   # set to end the current wait early (new interval)
         self.alerter = self._make_alerter()
+        self.quorum = quorum.Watch(Path(cfg.get("data_dir") or "/nonexistent") / "quorum.json")
 
     def _make_alerter(self) -> alerts.Alerter:
         return alerts.Alerter(self.cfg.get("alert_url", ""), name=self.cfg.get("node_name", ""),
@@ -428,6 +429,7 @@ class App:
             # History from the old target (often "can't reach" before setup) would make the
             # new node look unhealthy for 24 h.
             self.store.clear()
+            self.quorum.clear()
         return self.settings_view()
 
     def ssh_target(self) -> dict:
@@ -596,7 +598,7 @@ class App:
         return {"version": VERSION, "host": system.host_stats(),
                 "facts": public_facts(system.load_facts(self.cfg.get("facts_file", ""))),
                 "update": self.local_update_state(),
-                "disk_trend": self.store.disk_trend()}
+                "disk_trend": self.store.disk_trend(), "quorum": self.quorum.view()}
 
     def summary(self) -> dict:
         st = self.status()
@@ -673,9 +675,29 @@ class App:
         else:
             self.alerter.observe(report)
         self._protocol_watch(prev, report)
+        self._quorum_watch(facts, quiet=maint["on"])
         self.maybe_weekly()
         self.grafana_look()
         return report
+
+    def _quorum_watch(self, facts: dict | None, quiet: bool = False) -> list:
+        """Record confirmed changes of the quorum set; send one message each unless `quiet`."""
+        events = self.quorum.observe((facts or {}).get("core"))
+        if not quiet:
+            for e in events:
+                self.alerter.quorum_change(e)
+        return events
+
+    def quorum_view(self, local_only: bool = False) -> dict:
+        """Changes seen so far. Via an agent the node's own list is shown (0.9.2+): it watches all
+        day; this copy only while it is open."""
+        if self.cfg.get("agent_url") and not local_only:
+            got = (self._remote() or {}).get("quorum")
+            if isinstance(got, dict):
+                since = got.get("since")
+                return {"since": since if isinstance(since, (int, float)) and not isinstance(since, bool) else None,
+                        "events": quorum.clean_events(got.get("events"))}
+        return self.quorum.view()
 
     def _fetch_checks(self, url: str, timeout: float):
         """The checks' fetch. The public Pi API is asked at most every PUBLIC_EVERY seconds,
@@ -781,6 +803,8 @@ class App:
             fee = None
         out = checks.network_view(led, fee, (self.facts() or {}).get("core"))
         out["now"] = now
+        if "core" in out:
+            out["quorum_watch"] = self.quorum_view()
         self._net = (now, out)
         return out
 

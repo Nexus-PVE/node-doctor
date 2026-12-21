@@ -168,6 +168,25 @@ with **UPDATE NODE** when it can't. When the network moves to a new protocol, th
 one message: informational if your node supports it, urgent if it does not. It does not predict
 upgrades before they happen: there is no official source for that it can check.
 
+### Quorum change alerts
+
+From 0.9.2 (native Linux install) Node Doctor watches four numbers that stellar-core reports about
+your node's quorum: how many validators are in its quorum set, at how many failures it stops, the
+short hash of the set, and whether all groups of the wider quorum overlap. A change that shows in
+two readings in a row is recorded and the alert link gets one message:
+
+- **quorum set changed**: informational. Normal after a node update or a configuration change;
+  worth a look if you made neither.
+- **quorum groups no longer overlap**: urgent. The network could split. It comes from validator
+  configurations across the network, not from a fault on your machine.
+- **quorum groups overlap again**: the all-clear.
+
+Validators that are only missing or slow for a while are not a change (the Consensus check covers
+those). A change in the size of the wider quorum is listed but not sent. The last three changes are
+shown in the **Network** window. During maintenance mode changes are recorded without a message.
+No validator names or node ids are read or kept. The Pi Desktop copy shows the Linux node's own
+list when the node runs 0.9.2 or newer.
+
 ### Maintenance mode
 
 Before planned work (rebooting the machine, updating the node image, moving disks), open

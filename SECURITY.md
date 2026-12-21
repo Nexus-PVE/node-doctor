@@ -41,7 +41,8 @@ Only the latest release gets fixes.
   admin port never has to be opened. That port has no password and also accepts control
   commands: keep it closed to the network. Node Doctor calls only four fixed read-only paths
   (`info`, `peers`, `upgrades?mode=get` since 0.4.0, `metrics` since 0.4.0), keeps counts,
-  versions, timings and validator agreement numbers, and drops peer addresses and node ids.
+  versions, timings and validator agreement numbers (and, since 0.9.2, the short hash of the quorum set, to
+  notice that the set changed), and drops peer addresses and node ids.
   Since 0.4.0 it also runs `docker exec <container> supervisorctl status` to see whether the
   database, core and Horizon inside the container are running; only names and states are kept.
 - Network view (0.4.0+): the app reads `/ledgers?order=desc&limit=60` and `/fee_stats` from your
