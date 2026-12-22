@@ -23,6 +23,9 @@ available in Vietnamese: [screenshot](docs/screenshot-vi.png).
 
 ## What's new
 
+- **0.9.5** Fix: a malformed time-zone value in a history request (for example `tz=--5`) made the
+  agent close the connection without an answer, and the dashboard answer with an error. It now
+  counts as UTC. The agent answers any unexpected error with a short 500 instead of silence.
 - **0.9.4** Mark a past warning or incident as a **false alarm** in History, with undo: it then
   counts as healthy time and stays listed with the mark. Warnings now have their own rows in
   History. A little more room above the 24 h health strip.
