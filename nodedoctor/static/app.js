@@ -596,7 +596,8 @@ const warnPart = (w) => (w.warn_s >= 60
 function windowLine(w) {
   if (!w.n) return "no data yet";
   return `uptime ${pct(w.uptime)} · ${plural(w.incidents, "incident")}${w.down_s ? ` · ${longDur(w.down_s)} down` : ""}` +
-    ` · ${warnPart(w)}${w.stalls ? ` · ${plural(w.stalls, "network stall")}` : ""} · monitored ${longDur(w.monitored_s)}`;
+    ` · ${warnPart(w)}${w.stalls ? ` · ${plural(w.stalls, "network stall")}` : ""}` +
+    `${w.false_alarm_s >= 60 ? ` · ${longDur(w.false_alarm_s)} marked as false alarm` : ""} · monitored ${longDur(w.monitored_s)}`;
 }
 const causeText = (i) => (i.cause === "network" ? "Pi network" : "your node");
 const failedText = (i) => (i.stall_only ? "whole network stopped closing ledgers" : (i.checks || []).map((c) => I18N.t(c)).join(", ") || "not recorded");
@@ -634,14 +635,55 @@ function renderHistoryReport(d) {
   });
   const body = $("hist-incidents").tBodies[0];
   body.replaceChildren();
+  // One list, newest first: failures, warnings, and what was marked as a false alarm.
+  const mark = (start, kind, undo) => {
+    const b = el("button", { type: "button", class: "linkbtn",
+      title: undo ? "Count this period again" : "Count this period as healthy time. It stays listed here and can be undone." },
+      undo ? "undo" : "false alarm");
+    b.addEventListener("click", () => markFalseAlarm(start, kind, undo, b));
+    return b;
+  };
+  const rows = [];
   for (const i of d.incidents) {
-    const tr = el("tr", i.ongoing && i.cause !== "network" ? { class: "fail" } : i.cause === "network" ? { class: "net" } : {});
-    tr.append(el("td", {}, when(i.start)), el("td", {}, incidentLasted(i)), el("td", {}, causeText(i)), el("td", {}, failedText(i)));
+    rows.push({ t: i.start, cls: i.ongoing && i.cause !== "network" ? "fail" : i.cause === "network" ? "net" : "",
+      cells: [when(i.start), incidentLasted(i), causeText(i), failedText(i)],
+      act: i.cause === "node" && !i.ongoing ? mark(i.start, "fail", false) : null });
+  }
+  for (const w of d.warnings || []) {
+    rows.push({ t: w.start, cls: "warnrow", cells: [when(w.start), longDur(w.duration_s) + (w.ongoing ? ", still going" : ""), "warning", whyText(w.why) || "not recorded"],
+      act: w.ongoing ? null : mark(w.start, "warn", false) });
+  }
+  for (const f of d.false_alarms || []) {
+    rows.push({ t: f.start, cls: "net", cells: [when(f.start), longDur(f.duration_s), "marked as false alarm", whyText(f.why) || "not recorded"],
+      act: mark(f.start, f.kind, true) });
+  }
+  rows.sort((a, b) => b.t - a.t);
+  for (const r of rows) {
+    const tr = el("tr", r.cls ? { class: r.cls } : {});
+    tr.append(...r.cells.map((c) => el("td", {}, c)));
+    const last = el("td", { class: "act" });
+    if (r.act) last.append(r.act);
+    tr.append(last);
     body.append(tr);
   }
-  $("hist-incidents").hidden = !d.incidents.length;
-  $("hist-none").hidden = !!d.incidents.length;
+  $("hist-incidents").hidden = !rows.length;
+  $("hist-none").hidden = !!rows.length;
   $("hist-count").textContent = d.incident_count > d.incidents.length ? `latest ${d.incidents.length} of ${d.incident_count}` : "";
+}
+async function markFalseAlarm(start, kind, undo, button) {
+  button.disabled = true;
+  $("hist-copied").textContent = "";
+  try {
+    const r = await fetch("api/false-alarm", { ...POST, body: JSON.stringify({ start, kind, undo }) });
+    const out = await r.json();
+    if (!r.ok) throw new Error(out.error || "Could not save it.");
+    await loadHistoryReport();
+    histAt = 0;                         // the 24 h strip on the main page follows on its next refresh
+    $("hist-copied").textContent = I18N.t(undo ? "Counted again." : "Marked as a false alarm.");
+  } catch (e) {
+    button.disabled = false;
+    $("hist-copied").textContent = I18N.t(e.message);
+  }
 }
 function historyText(d) {
   const lines = [`Linux Node Doctor ${d.version} · uptime report${d.node_name ? ` · ${d.node_name}` : ""}${d.demo ? " · demo data" : ""}`,
@@ -651,6 +693,10 @@ function historyText(d) {
   d.days.forEach((b) => lines.push(`  ${dayName(b.start + 43200).padEnd(14)} ${b.n ? `${pct(b.uptime).padEnd(7)} ${warnPart(b)} · monitored ${longDur(b.monitored_s)}` : "not monitored"}`));
   lines.push("", d.incidents.length ? "Incidents (newest first):" : "No incidents in the last 7 days.");
   for (const i of d.incidents) lines.push(`  ${when(i.start)} · ${incidentLasted(i)} · ${causeText(i)} · ${failedText(i)}`);
+  if ((d.warnings || []).length) lines.push("", "Warnings (newest first):");
+  for (const w of d.warnings || []) lines.push(`  ${when(w.start)} · ${longDur(w.duration_s)}${w.ongoing ? ", still going" : ""} · ${whyText(w.why) || "not recorded"}`);
+  if ((d.false_alarms || []).length) lines.push("", "Marked as false alarm by the operator (counted as healthy):");
+  for (const f of d.false_alarms || []) lines.push(`  ${when(f.start)} · ${longDur(f.duration_s)} · ${whyText(f.why) || "not recorded"}`);
   return lines.join("\n");
 }
 async function loadHistoryReport() {

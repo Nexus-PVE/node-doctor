@@ -65,5 +65,9 @@ Only the latest release gets fixes.
   the Trends window, numbers only, 0.9.1+). `POST /api/agent/update` (0.3.3+) leaves the
   same empty request file as Update now, so the Pi Desktop app can update the node. It takes no
   version, URL or command: the root service installs only a newer release from the project's
-  GitHub main branch. So the token can read facts and trigger that update, nothing else. Plain
+  GitHub main branch. `POST /api/agent/false-alarm` (0.9.4+) marks or unmarks one recorded
+  warning or failure period of Node Doctor's own history as a false alarm; it takes a start
+  time, `warn` or `fail` and an undo flag, accepts only a period that exists and has ended, and
+  touches nothing but that list of marks. So the token can read facts, trigger that update and
+  set those marks, nothing else. Plain
   HTTP on the LAN: keep it firewalled to your own PC and keep the token private.

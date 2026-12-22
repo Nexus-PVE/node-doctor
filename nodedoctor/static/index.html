@@ -335,13 +335,13 @@
   <dl id="hist-summary" class="kv corekv netkv"></dl>
   <h3 class="sub">uptime by day <span class="dim small">share of checks without a failure</span></h3>
   <div id="hist-days" class="histdays"></div>
-  <h3 class="sub">incidents <span id="hist-count" class="dim small"></span></h3>
-  <div class="histscroll" tabindex="0" role="region" aria-label="Incidents">
+  <h3 class="sub">incidents and warnings <span id="hist-count" class="dim small"></span></h3>
+  <div class="histscroll" tabindex="0" role="region" aria-label="Incidents and warnings">
     <table id="hist-incidents" class="histtable">
-      <thead><tr><th scope="col">started</th><th scope="col">lasted</th><th scope="col">cause</th><th scope="col">what failed</th></tr></thead>
+      <thead><tr><th scope="col">started</th><th scope="col">lasted</th><th scope="col">cause</th><th scope="col">checks</th><th scope="col"><span class="sr">action</span></th></tr></thead>
       <tbody></tbody>
     </table>
-    <p id="hist-none" class="dim" hidden>No incidents in the last 7 days.</p>
+    <p id="hist-none" class="dim" hidden>No incidents or warnings in the last 7 days.</p>
   </div>
   <div class="actions">
     <span id="hist-copied" class="dim small" role="status"></span>

@@ -77,6 +77,20 @@ const I18N = (() => {
     "incidents": "sự cố", "started": "bắt đầu", "lasted": "kéo dài", "cause": "nguyên nhân", "what failed": "mục lỗi",
     "your node": "node của bạn", "Pi network": "mạng Pi", "No incidents in the last 7 days.": "Không có sự cố trong 7 ngày qua.",
     "Kept on this machine for 7 days.": "Lưu trên máy này trong 7 ngày.",
+    // false alarms (0.9.4)
+    "incidents and warnings": "sự cố và cảnh báo", "Incidents and warnings": "Sự cố và cảnh báo", "action": "thao tác",
+    "warning": "cảnh báo", "false alarm": "báo động giả", "undo": "hoàn tác",
+    "marked as false alarm": "đã đánh dấu báo động giả",
+    "No incidents or warnings in the last 7 days.": "Không có sự cố hay cảnh báo trong 7 ngày qua.",
+    "Marked as a false alarm.": "Đã đánh dấu là báo động giả.", "Counted again.": "Đã tính lại.",
+    "Count this period again": "Tính lại khoảng thời gian này",
+    "Count this period as healthy time. It stays listed here and can be undone.":
+      "Tính khoảng thời gian này là thời gian ổn định. Mục này vẫn hiển thị tại đây và có thể hoàn tác.",
+    "This one is still going. Mark it after it has ended.": "Mục này vẫn đang diễn ra. Hãy đánh dấu sau khi nó kết thúc.",
+    "No such period in the history.": "Không có khoảng thời gian này trong lịch sử.",
+    "The Linux node has no such period, or it is still going.": "Node Linux không có khoảng thời gian này, hoặc nó vẫn đang diễn ra.",
+    "The Linux node did not answer. Try again.": "Node Linux không phản hồi. Vui lòng thử lại.",
+    "No such mark.": "Không có đánh dấu này.", "Could not save it.": "Không lưu được.",
     "From the node itself, kept there for 7 days.": "Dữ liệu từ chính node, lưu tại đó trong 7 ngày.",
     "Not enough data yet. Check back in a few minutes.": "Chưa đủ dữ liệu. Vui lòng xem lại sau vài phút.",
     "Time when Node Doctor itself was not running is shown as not monitored, never as healthy. A stall of the whole Pi network is not counted against your node.":
@@ -395,6 +409,7 @@ const I18N = (() => {
     [/^warn ([\d.]+ \w+)$/, (m, a) => `cảnh báo ${D(a)}`],
     [/^([^·]+) down$/, (m, a) => `down ${D(a)}`],
     [/^monitored ([^·]+)$/, (m, a) => `giám sát ${D(a)}`],
+    [/^([^·]+) marked as false alarm$/, (m, a) => `${D(a)} đánh dấu báo động giả`],
     [/^(\d+) network stalls?$/, "$1 lần mạng tạm ngưng"],
     [/^Mostly: ([^·]+)$/, "Chủ yếu: $1"],
     [/^([^·]+), still going$/, (m, a) => `${D(a)}, vẫn đang diễn ra`],

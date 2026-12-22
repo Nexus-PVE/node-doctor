@@ -203,7 +203,7 @@ kbd {
 .score[data-level="fail"] { color: var(--fail); }
 .connect { margin-top: 8px; }
 .headline { font-size: 1.15rem; font-weight: 600; }
-.strip-wrap .label { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; font-size: 0.86rem; white-space: nowrap; }
+.strip-wrap .label { margin-bottom: 6px; display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; font-size: 0.86rem; white-space: nowrap; }
 /* The note (time failing, time with warnings) gets the rest of the row, or a row of its own. */
 #strip-note { flex: 1 1 auto; text-align: right; }
 .strip { display: flex; height: 14px; gap: 1px; background: var(--track); border-radius: 2px; overflow: hidden; }
@@ -405,6 +405,9 @@ h3.sub { font-size: 0.95rem; color: var(--accent); margin: 14px 0 6px; font-weig
 .histtable td { padding: 2px 12px 2px 0; vertical-align: top; }
 .histtable tr.fail td { color: var(--fail); }
 .histtable tr.net td { color: var(--dim); }
+.histtable tr.warnrow td { color: var(--warn); }
+.histtable td.act { text-align: right; padding-right: 0; white-space: nowrap; }
+.histtable td.act .linkbtn { color: var(--accent); }
 
 /* feedback dialog */
 .fbreport { max-height: min(36vh, 260px); white-space: pre-wrap; padding-bottom: 12px; }
