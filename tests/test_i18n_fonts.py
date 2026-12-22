@@ -93,6 +93,8 @@ class VietnameseTest(unittest.TestCase):
             "105 kB/s in · 102 kB/s out": "105 kB/s vào · 102 kB/s ra",
             "up 14d 9h": "uptime 14d 9h",
             "Score 55. Needs attention: Sync, Peer port.": "Điểm 55. Cần xem: Đồng bộ, Cổng peer.",
+            "uptime 100% · 0 incidents · no warnings · 14.8 h marked as false alarm · monitored 45.7 h":
+                "uptime 100% · 0 sự cố · không cảnh báo · 14.8 giờ đánh dấu báo động giả · giám sát 45.7 giờ",
             # 0.9.1 - 0.9.3
             "load (4 cores)": "tải (4 core)",
             "Memory use is rising about 1.2 points a day.": "Mức dùng RAM đang tăng khoảng 1.2 điểm phần trăm mỗi ngày.",

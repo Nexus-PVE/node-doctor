@@ -17,13 +17,13 @@ import traceback
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from . import alerts, checks, doctor, fleet, metrics, quorum, selfupdate, settings, system
 from .store import RES_KEYS, Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.9.3"
+VERSION = "0.9.4"
 STORE_EVERY = 15.0   # seconds between stored samples when checks run faster
 PUBLIC_EVERY = 10.0  # seconds between asks to the public Pi API
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
@@ -174,8 +174,9 @@ def fetch_agent(url: str, token: str, timeout: float, method: str = "GET"):
 
 def make_agent_handler(app: "App"):
     """Second listener on the Linux node, token required for everything:
-    GET /api/agent/facts (read-only facts) and POST /api/agent/update (ask the node's root
-    update service to install the newest official release; it never takes a version or URL)."""
+    GET /api/agent/facts (read-only facts), POST /api/agent/update (ask the node's root
+    update service to install the newest official release; it never takes a version or URL) and
+    POST /api/agent/false-alarm (mark or unmark a period of Node Doctor's own history)."""
     token = app.cfg["agent_token"].encode()
 
     class AgentHandler(BaseHTTPRequestHandler):
@@ -217,10 +218,20 @@ def make_agent_handler(app: "App"):
             return self._send(200, app.agent_payload())
 
         def do_POST(self):  # noqa: N802
-            if self.path.split("?", 1)[0] != "/api/agent/update":
+            path = self.path.split("?", 1)[0]
+            if path not in ("/api/agent/update", "/api/agent/false-alarm"):
                 return self._send(404, {"error": "not found"})
             if not self._authorised():
                 return self._send(401, {"error": "token required"})
+            if path == "/api/agent/false-alarm":
+                # Marks (or unmarks) a period of Node Doctor's own history. Values come in the
+                # query: a start time, "warn" or "fail", and undo=1.
+                q = parse_qs(urlparse(self.path).query)
+                try:
+                    return self._send(200, app.false_alarm(q.get("start", [""])[0], q.get("kind", [""])[0],
+                                                           q.get("undo", ["0"])[0] == "1", local_only=True))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
             try:
                 app.request_update()
             except PermissionError as e:
@@ -830,6 +841,39 @@ class App:
         out.update(version=VERSION, node_name=self.cfg.get("node_name", ""), demo=bool(self.cfg.get("demo")))
         return out
 
+    def false_alarm(self, start, kind, undo: bool = False, local_only: bool = False) -> dict:
+        """Mark a past warning or failure period of the history as a false alarm, or take the
+        mark back. It then counts as healthy time; History lists it with the mark. Via an agent
+        the mark is made on the node, where the shown history lives (0.9.4+)."""
+        try:
+            start = float(start)
+        except (TypeError, ValueError):
+            raise ValueError("No such period in the history.") from None
+        if kind not in ("warn", "fail") or not (0 < start < time.time() + 60):
+            raise ValueError("No such period in the history.")
+        self._hist_view = None
+        if self.cfg.get("agent_url") and not local_only:
+            try:
+                out = self.agent_fetch(f"{self.cfg['agent_url']}/api/agent/false-alarm?start={start:.3f}&kind={kind}"
+                                       f"&undo={1 if undo else 0}", self.cfg.get("remote_token", ""), 8.0, "POST")
+                if isinstance(out, dict) and out.get("ok"):
+                    return {"ok": True, "on": "node"}
+            except (OSError, ValueError, http.client.HTTPException) as e:
+                code = getattr(e, "code", None)
+                if code == 400:
+                    raise ValueError("The Linux node has no such period, or it is still going.") from None
+                if code == 401:
+                    raise ValueError("The agent refused the token.") from None
+                if code != 404:
+                    raise ValueError("The Linux node did not answer. Try again.") from None
+            # An older node (no such path): the history shown is this copy's own, so mark here.
+        if undo:
+            if not self.store.unmark_false_alarm(start):
+                raise ValueError("No such mark.")
+        else:
+            self.store.mark_false_alarm(start, kind, interval=self.cfg["interval"])
+        return {"ok": True, "on": "this copy" if self.cfg.get("agent_url") else "node"}
+
     def resources_view(self, hours: int = 24, local_only: bool = False) -> dict:
         """Load, memory, swap and container use over 24 hours or 7 days, for the Trends window.
         Via an agent the node's own readings are shown (0.9.1+); this copy keeps none of its own
@@ -995,6 +1039,16 @@ def make_handler(app: App):
                     return self._json(app.set_maintenance(body.get("minutes") if isinstance(body, dict) else None))
                 except PermissionError as e:
                     return self._json({"error": str(e)}, 403)
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
+            if path == "/api/false-alarm":
+                if not self._same_origin():
+                    return self._json({"error": "Forbidden"}, 403)
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(min(n, 256)) or b"{}")
+                    body = body if isinstance(body, dict) else {}
+                    return self._json(app.false_alarm(body.get("start"), body.get("kind"), body.get("undo") is True))
                 except ValueError as e:
                     return self._json({"error": str(e)}, 400)
             if path == "/api/alert-test":

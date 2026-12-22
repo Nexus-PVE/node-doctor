@@ -9,6 +9,11 @@ import time
 
 from .checks import why as checks_why
 
+def _marked(marks: list, t: float) -> bool:
+    """Is time t inside a period marked as a false alarm? (start inclusive, stop exclusive)"""
+    return any(a <= t < b for a, b in marks)
+
+
 RES_KEYS = ("load", "mem", "swap", "ccpu", "cmem")
 KEEP_SECONDS = 7 * 24 * 3600
 
@@ -39,6 +44,9 @@ class Store:
                 if w:
                     self._db.execute("UPDATE samples SET why = ? WHERE t = ?", (w, t))
         self._db.execute("CREATE TABLE IF NOT EXISTS disks (t REAL, path TEXT, free REAL, total REAL)")
+        # added in 0.9.4: past warning or failure periods the operator marked as false alarms
+        self._db.execute("CREATE TABLE IF NOT EXISTS false_alarms"
+                         " (start REAL PRIMARY KEY, stop REAL, kind TEXT, why TEXT, at REAL)")
         # added in 0.9.1: load, memory, swap and the node container's CPU and memory, every 5 minutes
         self._db.execute("CREATE TABLE IF NOT EXISTS resources"
                          " (t REAL PRIMARY KEY, load REAL, mem REAL, swap REAL, ccpu REAL, cmem REAL)")
@@ -162,6 +170,7 @@ class Store:
         with self._lock:
             self._db.execute("DELETE FROM samples")
             self._db.execute("DELETE FROM resources")
+            self._db.execute("DELETE FROM false_alarms")
             self._db.commit()
 
     def latest(self) -> dict | None:
@@ -176,7 +185,83 @@ class Store:
                 " WHERE t >= ? ORDER BY t", (time.time() - since_seconds,)
             ).fetchall()
         keys = ("t", "score", "level", "local_ledger", "public_ledger", "lag", "maint", "why")
-        return [dict(zip(keys, r)) for r in rows]
+        out = [dict(zip(keys, r)) for r in rows]
+        marks = self._marks()
+        for s in out:
+            if s["level"] != "ok" and _marked(marks, s["t"]):
+                s.update(level="ok", why="", false_alarm=1)
+        return out
+
+    # --- false alarms -------------------------------------------------------------------
+    def _marks(self) -> list:
+        with self._lock:
+            return self._db.execute("SELECT start, stop FROM false_alarms ORDER BY start").fetchall()
+
+    def _raw_rows(self, t0: float, now: float) -> list:
+        with self._lock:
+            return self._db.execute("SELECT t, level, stall, maint, why FROM samples WHERE t >= ? AND t <= ? ORDER BY t",
+                                    (t0, now)).fetchall()
+
+    def alarm_periods(self, now: float | None = None, interval: float = 60.0, days: int = 7) -> list:
+        """Every run of warnings and every run of failures as recorded, before any false-alarm
+        mark is applied: kind ("warn" or "fail"), start, stop (None while it is still going) and
+        the checks behind it. A pause of the whole Pi network is not a period of the node's."""
+        now = time.time() if now is None else now
+        gap = max(3 * interval, 900)
+        runs, cur, prev = [], None, None
+
+        def close(stop):
+            nonlocal cur
+            if cur:
+                cur["stop"] = stop
+                cur["why"] = [k for k, _ in sorted(cur.pop("_why").items(), key=lambda kv: -kv[1])][:3]
+                runs.append(cur)
+                cur = None
+        for t, lvl, stall, maint, why in self._raw_rows(now - days * 86400, now):
+            kind = None if maint or stall or lvl == "ok" else "fail" if lvl == "fail" else "warn"
+            if prev is not None and t - prev > gap:
+                close(prev + 0.001)                # Node Doctor stopped: the period ends with its last sample
+            if cur and cur["kind"] != kind:
+                close(t)
+            if kind and not cur:
+                cur = {"kind": kind, "start": t, "_why": {}}
+            if cur:
+                for w in (why or "").split(","):
+                    if w:
+                        cur["_why"][w] = cur["_why"].get(w, 0) + 1
+            prev = t
+        if cur:
+            close(prev + 0.001 if now - prev > gap else None)
+        return runs
+
+    def mark_false_alarm(self, start: float, kind: str, now: float | None = None, interval: float = 60.0) -> dict:
+        """Mark the recorded warning or failure period that began at `start` as a false alarm.
+        Only a period that exists in the history and has ended can be marked."""
+        now = time.time() if now is None else now
+        for p in self.alarm_periods(now, interval):
+            if p["kind"] == kind and abs(p["start"] - start) < 1.0:
+                if p["stop"] is None:
+                    raise ValueError("This one is still going. Mark it after it has ended.")
+                with self._lock:
+                    self._db.execute("INSERT OR REPLACE INTO false_alarms VALUES (?,?,?,?,?)",
+                                     (p["start"], p["stop"], kind, ",".join(p["why"]), now))
+                    self._db.execute("DELETE FROM false_alarms WHERE stop < ?", (now - KEEP_SECONDS - 86400,))
+                    self._db.commit()
+                return p
+        raise ValueError("No such period in the history.")
+
+    def unmark_false_alarm(self, start: float) -> bool:
+        with self._lock:
+            n = self._db.execute("DELETE FROM false_alarms WHERE ABS(start - ?) < 1.0", (start,)).rowcount
+            self._db.commit()
+        return bool(n)
+
+    def false_alarms(self, since: float = 0.0) -> list:
+        with self._lock:
+            rows = self._db.execute("SELECT start, stop, kind, why FROM false_alarms WHERE stop >= ? ORDER BY start DESC",
+                                    (since,)).fetchall()
+        return [{"start": r[0], "stop": r[1], "kind": r[2], "why": [w for w in (r[3] or "").split(",") if w],
+                 "duration_s": round(r[1] - r[0])} for r in rows]
 
     def uptime(self, since_seconds: float = 24 * 3600) -> float | None:
         """Share of samples in the window where the node was not failing."""
@@ -197,11 +282,14 @@ class Store:
         t0 = now - days * 86400
         gap = max(3 * interval, 900)
         today = (now + utc_offset_s) // 86400 * 86400 - utc_offset_s
-        with self._lock:
-            rows = self._db.execute("SELECT t, level, stall, maint, why FROM samples WHERE t >= ? AND t <= ? ORDER BY t", (t0, now)).fetchall()
+        # A period marked as a false alarm counts as healthy; how long was marked is kept apart.
+        marks = self._marks()
+        rows = [(t, "ok", stall, maint, "", True) if lvl != "ok" and not maint and _marked(marks, t)
+                else (t, lvl, stall, maint, why, False) for t, lvl, stall, maint, why in self._raw_rows(t0, now)]
 
         def counter(start: float) -> dict:
-            return {"start": start, "n": 0, "ok": 0, "warn": 0, "fail": 0, "monitored_s": 0, "warn_s": 0, "warn_why": {}}
+            return {"start": start, "n": 0, "ok": 0, "warn": 0, "fail": 0, "monitored_s": 0, "warn_s": 0, "warn_why": {},
+                    "false_alarm_s": 0}
         buckets = [counter(today - (days - 1 - i) * 86400) for i in range(days)]
         day, week = counter(now - 86400), counter(t0)
         incidents: list[dict] = []
@@ -211,8 +299,8 @@ class Store:
         prev = None
         maint_s = 0.0
         last_maint = None
-        prev_lvl, prev_why = None, ""
-        for t, lvl, stall, maint, why in rows:
+        prev_lvl, prev_why, prev_fa = None, "", False
+        for t, lvl, stall, maint, why, fa in rows:
             if maint:
                 # Planned work: neither healthy nor down. Skipping the sample leaves a gap, so a
                 # long maintenance window ends an open incident like "not monitored" time does.
@@ -229,6 +317,8 @@ class Store:
                 b[lvl if lvl in ("ok", "fail") else "warn"] += 1
                 if prev is not None and not gapped:
                     b["monitored_s"] += t - prev
+                    if prev_fa:
+                        b["false_alarm_s"] += t - prev
                     if prev_lvl not in ("ok", "fail"):      # time spent with a warning, and why
                         b["warn_s"] += t - prev
                         for w in (prev_why or "").split(","):
@@ -254,7 +344,7 @@ class Store:
                 cur["end"] = t
                 incidents.append(cur)
                 cur = None
-            prev, prev_lvl, prev_why = t, lvl, why
+            prev, prev_lvl, prev_why, prev_fa = t, lvl, why, fa
         for run, into in ((cur, incidents), (scur, stalls)):
             if run:
                 if now - prev > gap:
@@ -289,6 +379,7 @@ class Store:
             b["monitored_s"] = round(min(b["monitored_s"], 86400 if b in buckets else now - b["start"]))
             b["uptime"] = None if not b["n"] else round(100 * (b["n"] - b["fail"]) / b["n"], 2)
             b["warn_s"] = round(b["warn_s"])
+            b["false_alarm_s"] = round(b["false_alarm_s"])
             b["warn_why"] = [k for k, _ in sorted(b["warn_why"].items(), key=lambda kv: -kv[1])][:3]
             ends = [(stop(i), i["start"]) for i in incidents if i["cause"] == "node"]
             hi = b["start"] + 86400 if b in buckets else now
@@ -296,5 +387,10 @@ class Store:
             b["incidents"] = len(over)
             b["stalls"] = sum(1 for i in incidents if i["cause"] == "network" and stop(i) >= b["start"] and i["start"] < hi)
             b["down_s"] = round(sum(e - st for e, st in over))
+        # Warning periods still counted (newest first), and what was marked, so it can be undone.
+        warnings = [dict(p, ongoing=p["stop"] is None, duration_s=round((now if p["stop"] is None else p["stop"]) - p["start"]))
+                    for p in self.alarm_periods(now, interval, days)
+                    if p["kind"] == "warn" and not _marked(marks, p["start"])][::-1][:20]
         return {"now": now, "days": buckets, "day": day, "week": week, "maintenance_s": round(maint_s),
-                "incidents": recent, "incident_count": len(incidents)}
+                "incidents": recent, "incident_count": len(incidents),
+                "warnings": warnings, "false_alarms": self.false_alarms(t0)[:20]}

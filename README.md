@@ -23,6 +23,9 @@ available in Vietnamese: [screenshot](docs/screenshot-vi.png).
 
 ## What's new
 
+- **0.9.4** Mark a past warning or incident as a **false alarm** in History, with undo: it then
+  counts as healthy time and stays listed with the mark. Warnings now have their own rows in
+  History. A little more room above the 24 h health strip.
 - **0.9.3** The disk-full forecast no longer raises a warning from less than three days of
   readings (a burst of writes looked like a trend). Until then it is shown as an early estimate,
   and warns only when that estimate is under a week.
@@ -281,6 +284,16 @@ history (from the agent, 0.6.0 or newer), so it is complete even when your compu
 From 0.9.0 the 24 h strip, the uptime figure, the chart and the events on the main page come from
 the node as well (the node must run 0.9.0 too; with an older node they come from this copy).
 
+**False alarms (0.9.4).** History lists every warning period next to the incidents. When one
+turns out to be wrong (a check that misjudged, a test you ran yourself), press **false alarm** on
+its row. That period then counts as healthy time in uptime, in the warning totals, on the 24 h
+strip and in the weekly summary. Nothing is deleted: the row stays in History as "marked as false
+alarm", the totals say how much time was marked, Copy report lists it, and **undo** counts it
+again. Only a period that has ended can be marked, and a pause of the whole Pi network cannot (it
+is never counted against your node anyway). In the Pi Desktop copy the mark is made on the Linux
+node, where the history lives; the node must run 0.9.4 or newer, otherwise the mark applies to
+this copy's own history.
+
 **Trends (0.9.1).** Press **trends** in the system panel (key `u`) for how busy the node's machine
 has been over the last 24 hours or 7 days: load against the number of cores, memory, swap, and the
 node container's CPU and memory, each with its current, average and peak value. Node Doctor takes
@@ -436,7 +449,8 @@ most people.
 - It never asks for, reads or stores a seed phrase, passphrase or wallet key, and never reads the
   node's data folder.
 - The one thing it can change is itself: **Update now** installs a newer official release of Node
-  Doctor. The agent token can ask a node for that same update and nothing else.
+  Doctor. The agent token can ask a node for that same update, and mark or unmark a period of
+  Node Doctor's own history as a false alarm (0.9.4); nothing else, and nothing on the Pi node.
 - Check now and Ask doctor, like saving settings, are accepted only from the dashboard page itself.
 - The AI doctor (optional) receives only the check results. The API key stays in your settings.
 - Standard library only: no third-party Python packages.
