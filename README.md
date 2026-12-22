@@ -14,6 +14,33 @@ OpenAI-compatible model you choose).
 
 Not affiliated with or endorsed by the Pi Core Team.
 
+| 7-day history | Resource trends | Network view |
+| --- | --- | --- |
+| ![History window: uptime by day and the list of incidents (demo data)](docs/history.png) | ![Trends window: load, memory, swap and container use over 7 days (demo data)](docs/trends.png) | ![Network window: ledgers, fees, validators and quorum changes (demo data)](docs/network.png) |
+
+All screenshots show the built-in demo data (`DEMO=on`), not a real node. The page is also
+available in Vietnamese: [screenshot](docs/screenshot-vi.png).
+
+## What's new
+
+- **0.9.3** The disk-full forecast no longer raises a warning from less than three days of
+  readings (a burst of writes looked like a trend). Until then it is shown as an early estimate,
+  and warns only when that estimate is under a week.
+- **0.9.2** Quorum change alerts: one message when your node's quorum set changes or the wider
+  quorum's groups stop overlapping. Resource trends: load, memory, swap and container use over
+  24 hours and 7 days (key `u`).
+- **0.9.0** History archive freshness check. Uptime and warning time are now shown separately,
+  with the checks behind each warning. A first failure is checked twice before it counts.
+- **0.8.x** Settings in tabs, a choice of fonts, and English or Vietnamese.
+- **0.7.x** Phone alerts (Slack, Telegram, Discord, ntfy) and a weekly summary, protocol upgrade
+  warnings, several nodes on one page, maintenance mode, and a ready-made Grafana dashboard.
+- **0.6.x** Disk-full forecast, "your node or the whole Pi network?" for every incident, and the
+  node's own 7-day history in the Pi Desktop copy.
+- **0.5.x** 7-day history with incidents, and `/metrics` for Prometheus and Uptime Kuma.
+
+Questions, ideas and problem reports are welcome: press **Feedback** in the app or open an
+[issue](https://github.com/Nexus-PVE/node-doctor/issues).
+
 ## Start here
 
 **Step-by-step guide for new users: [docs/INSTALL.md](docs/INSTALL.md).**
@@ -268,7 +295,9 @@ not your node. Such stalls are listed in History but not counted as downtime.
 
 **Disk forecast.** Node Doctor notes free space every 10 minutes. After 12 hours of data the Disk
 check says how fast the node's folders grow and warns when one would be full within 30 days
-(failing within 7).
+(failing within 7). Until there are three days of data the forecast is only shown as an early
+estimate: it does not change the health level, except for a warning when the estimate is under a
+week (0.9.3).
 
 ### Metrics for Prometheus, Grafana and Uptime Kuma
 

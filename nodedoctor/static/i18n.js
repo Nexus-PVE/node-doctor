@@ -446,6 +446,8 @@ const I18N = (() => {
     [/^(\d+)% used on (\S+), ([\d,]+) GB free\.(.*)$/, (m, a, b, c, rest) => `Đã dùng ${a}% trên ${b}, còn ${c} GB.${rest ? " " + tr(rest.trim()) : ""}`],
     [/^At the current rate (\S+) is full in about ([\d.]+) days \((\S+) grows about ([\d.,]+ [GT]B) a day\)\.( Free space now\.)?$/,
       (m, a, b, c, d, e) => `Với tốc độ hiện tại, ${a} sẽ đầy sau khoảng ${b} ngày (${c} tăng khoảng ${d} mỗi ngày).${e ? " Hãy giải phóng dung lượng ngay." : ""}`],
+    [/^Early estimate from (\d+) h of readings: (\S+) grows about ([\d.,]+ [GT]B) a day, full in about ([\d.]+) days\.( Watch it; the estimate firms up after 3 days\.)?$/,
+      (m, h, p, g, d, w) => `Ước tính sớm từ ${h} giờ số liệu: ${p} tăng khoảng ${g} mỗi ngày, sẽ đầy sau khoảng ${d} ngày.${w ? " Hãy theo dõi; ước tính sẽ chắc chắn hơn sau 3 ngày." : ""}`],
     [/^Full in about ([\d.]+) days at the current rate\.$/, "Sẽ đầy sau khoảng $1 ngày với tốc độ hiện tại."],
     [/^pi-node status did not finish \((.+)\)\.$/, "pi-node status không chạy xong ($1)."],
     // server messages
