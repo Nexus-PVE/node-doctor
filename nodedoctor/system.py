@@ -19,6 +19,7 @@ from .checks import FAIL, OK, UNKNOWN, WARN, Check
 
 STALE_SECONDS = 300
 DISK_WARN, DISK_FAIL = 85.0, 95.0
+FORECAST_FIRM_S = 3 * 86400   # the disk forecast changes the health level only after this much data
 
 
 def read_meminfo(path: str = "/proc/meminfo") -> dict:
@@ -243,7 +244,17 @@ def system_checks(facts: dict | None, disk_warn: float = DISK_WARN, expect_inbou
         if trends:
             days, path, t = min(trends, key=lambda x: x[0])
             grow = f"{path} grows about {_gb(t['use_per_day'])} a day"
-            if days < 7:
+            span = t.get("span_s")
+            if isinstance(span, (int, float)) and span < FORECAST_FIRM_S:
+                # Under three days of readings a burst of writes looks like a trend. Say what
+                # the estimate is; raise only a warning, and only when it is very short.
+                early = f"Early estimate from {span / 3600:.0f} h of readings: {grow}, full in about {max(days, 0.1):.0f} days."
+                if days < 7:
+                    st = WARN if st == OK else st
+                    detail = f"{detail} {early} Watch it; the estimate firms up after 3 days."
+                else:
+                    detail = f"{detail} {early}"
+            elif days < 7:
                 st = FAIL
                 detail = f"{detail} At the current rate {path} is full in about {max(days, 0.1):.0f} days ({grow}). Free space now."
             elif days < 30:

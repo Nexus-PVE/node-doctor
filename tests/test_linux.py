@@ -997,6 +997,18 @@ class NetworkViewTest(unittest.TestCase):
         self.assertIn("full in about 16 days", disk({"/data": {"days_left": 16.1, "use_per_day": 2e9}}).detail)
         self.assertEqual(disk({"/data": {"days_left": 3, "use_per_day": 9e9}}).status, "fail")
         self.assertEqual(disk({"/data": {"days_left": 90, "use_per_day": 1e8}}).status, "ok")
+        # 0.9.3: under three days of readings the forecast is an early estimate. It never fails
+        # the check, and warns only when the estimate is under a week.
+        early = disk({"/data": {"days_left": 16.1, "use_per_day": 2e9, "span_s": 14 * 3600}})
+        self.assertEqual(early.status, "ok")
+        self.assertIn("Early estimate from 14 h of readings", early.detail)
+        self.assertIn("full in about 16 days", early.detail)
+        soon = disk({"/data": {"days_left": 3, "use_per_day": 9e9, "span_s": 14 * 3600}})
+        self.assertEqual(soon.status, "warn")
+        self.assertIn("firms up after 3 days", soon.detail)
+        firm = disk({"/data": {"days_left": 16.1, "use_per_day": 2e9, "span_s": 4 * 86400}})
+        self.assertEqual(firm.status, "warn")
+        self.assertEqual(disk({"/data": {"days_left": 3, "use_per_day": 9e9, "span_s": 4 * 86400}}).status, "fail")
 
     def test_old_history_file_is_upgraded(self):
         import sqlite3

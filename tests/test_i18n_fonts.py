@@ -93,6 +93,15 @@ class VietnameseTest(unittest.TestCase):
             "105 kB/s in · 102 kB/s out": "105 kB/s vào · 102 kB/s ra",
             "up 14d 9h": "uptime 14d 9h",
             "Score 55. Needs attention: Sync, Peer port.": "Điểm 55. Cần xem: Đồng bộ, Cổng peer.",
+            # 0.9.1 - 0.9.3
+            "load (4 cores)": "tải (4 core)",
+            "Memory use is rising about 1.2 points a day.": "Mức dùng RAM đang tăng khoảng 1.2 điểm phần trăm mỗi ngày.",
+            "container CPU: now 18%, average 26%, peak 37%": "CPU của container: hiện tại 18%, trung bình 26%, cao nhất 37%",
+            "Dec 18, 12:33 PM · quorum set: 3 → 4 validators (stops if 3 fail)":
+                "Dec 18, 12:33 PM · quorum set: 3 → 4 validator (dừng nếu 3 validator lỗi)",
+            "Dec 19, 10:22 PM · wider quorum: 7 → 8 nodes": "Dec 19, 10:22 PM · quorum mở rộng: 7 → 8 node",
+            "32% used on /data, 366 GB free. Early estimate from 14 h of readings: /data grows about 14 GB a day, full in about 26 days.":
+                "Đã dùng 32% trên /data, còn 366 GB. Ước tính sớm từ 14 giờ số liệu: /data tăng khoảng 14 GB mỗi ngày, sẽ đầy sau khoảng 26 ngày.",
         }
         got = self.run_js("console.log(JSON.stringify(%s.map(s=>I18N.translate(s))))" % json.dumps(list(cases)))
         self.assertEqual(got, list(cases.values()))

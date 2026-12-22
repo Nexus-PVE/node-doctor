@@ -23,6 +23,9 @@ available in Vietnamese: [screenshot](docs/screenshot-vi.png).
 
 ## What's new
 
+- **0.9.3** The disk-full forecast no longer raises a warning from less than three days of
+  readings (a burst of writes looked like a trend). Until then it is shown as an early estimate,
+  and warns only when that estimate is under a week.
 - **0.9.2** Quorum change alerts: one message when your node's quorum set changes or the wider
   quorum's groups stop overlapping. Resource trends: load, memory, swap and container use over
   24 hours and 7 days (key `u`).
@@ -292,7 +295,9 @@ not your node. Such stalls are listed in History but not counted as downtime.
 
 **Disk forecast.** Node Doctor notes free space every 10 minutes. After 12 hours of data the Disk
 check says how fast the node's folders grow and warns when one would be full within 30 days
-(failing within 7).
+(failing within 7). Until there are three days of data the forecast is only shown as an early
+estimate: it does not change the health level, except for a warning when the estimate is under a
+week (0.9.3).
 
 ### Metrics for Prometheus, Grafana and Uptime Kuma
 
