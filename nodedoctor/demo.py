@@ -126,15 +126,16 @@ def seed_history(store: Store, now: float) -> None:
     for h in range(7 * 24, 0, -1):
         store.add_disks([{"path": "/var/lib/docker/volumes/mainnet", "total": 512e9, "free": 201e9 + h * 0.075e9},
                          {"path": "/", "total": 64e9, "free": 31e9}], now=now - h * 3600)
-    # Resource readings: a daily rhythm, memory creeping up a little each day.
+    # Resource readings: a daily rhythm, memory creeping up a little each day. One write for all.
+    rows = []
     for i in range(7 * 288, 0, -1):
-        t = now - i * 300
         day = math.sin(i / 288 * 2 * math.pi)
-        store.add_resources({"load": [round(0.9 + 0.5 * day + 0.3 * abs(math.sin(i / 11)), 2)],
-                             "mem_used_pct": round(71.3 - i * 0.004 + 2 * day, 1),
-                             "swap_used_pct": round(27.9 - i * 0.002, 1)},
-                            {"cpu_pct": round(22 + 9 * day + 6 * abs(math.sin(i / 7)), 1), "mem_pct": round(67.9 - i * 0.003, 1)},
-                            now=t, every=0)
+        rows.append((now - i * 300, round(0.9 + 0.5 * day + 0.3 * abs(math.sin(i / 11)), 2),
+                     round(71.3 - i * 0.004 + 2 * day, 1), round(27.9 - i * 0.002, 1),
+                     round(22 + 9 * day + 6 * abs(math.sin(i / 7)), 1), round(67.9 - i * 0.003, 1)))
+    with store._lock:
+        store._db.executemany("INSERT OR REPLACE INTO resources VALUES (?,?,?,?,?,?)", rows)
+        store._db.commit()
     for i in range(24 * 60, 0, -1):
         t = now - i * 60
         lag = 1 + int(2 * abs(math.sin(i / 37)))
