@@ -10,6 +10,7 @@ import http.client
 import json
 import mimetypes
 import os
+import re
 import socket
 import threading
 import time
@@ -23,7 +24,7 @@ from . import alerts, checks, doctor, fleet, metrics, quorum, selfupdate, settin
 from .store import RES_KEYS, Store
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "0.9.4"
+VERSION = "0.9.5"
 STORE_EVERY = 15.0   # seconds between stored samples when checks run faster
 PUBLIC_EVERY = 10.0  # seconds between asks to the public Pi API
 LATEST_URL = "https://raw.githubusercontent.com/Nexus-PVE/node-doctor/main/VERSION"
@@ -172,6 +173,15 @@ def fetch_agent(url: str, token: str, timeout: float, method: str = "GET"):
         return json.loads(r.read(500_000).decode("utf-8"))
 
 
+_TZ = re.compile(r"-?[0-9]{1,4}\Z")
+
+
+def tz_minutes(text) -> int:
+    """The tz value of a report request (minutes, as Date.getTimezoneOffset() gives them).
+    Anything but a plain ASCII whole number of at most four digits counts as 0."""
+    return int(text) if isinstance(text, str) and _TZ.match(text) else 0
+
+
 def make_agent_handler(app: "App"):
     """Second listener on the Linux node, token required for everything:
     GET /api/agent/facts (read-only facts), POST /api/agent/update (ask the node's root
@@ -199,7 +209,25 @@ def make_agent_handler(app: "App"):
             got = (auth[7:] if auth.startswith("Bearer ") else "").strip().encode()
             return bool(token) and hmac.compare_digest(got, token)
 
+        def _safe(self, fn):
+            """Answer a short 500 instead of dropping the connection. The reason goes to the
+            node's own log, never to the caller."""
+            try:
+                return fn()
+            except Exception:  # noqa: BLE001 - one bad request must not look like a dead agent
+                traceback.print_exc()
+                try:
+                    self._send(500, {"error": "internal error"})
+                except OSError:
+                    pass
+
         def do_GET(self):  # noqa: N802
+            return self._safe(self._get)
+
+        def do_POST(self):  # noqa: N802
+            return self._safe(self._post)
+
+        def _get(self):
             path = self.path.split("?", 1)[0]
             if path not in ("/api/agent/facts", "/api/agent/report", "/api/agent/summary", "/api/agent/history",
                             "/api/agent/resources"):
@@ -214,10 +242,10 @@ def make_agent_handler(app: "App"):
                 return self._send(200, app.resources_view(168 if "hours=168" in self.path else 24, local_only=True))
             if path == "/api/agent/report":
                 tz = self.path.partition("?")[2].partition("tz=")[2].split("&")[0]
-                return self._send(200, app.agent_report(int(tz) if tz.lstrip("-").isdigit() and len(tz) < 6 else 0))
+                return self._send(200, app.agent_report(tz_minutes(tz)))
             return self._send(200, app.agent_payload())
 
-        def do_POST(self):  # noqa: N802
+        def _post(self):
             path = self.path.split("?", 1)[0]
             if path not in ("/api/agent/update", "/api/agent/false-alarm"):
                 return self._send(404, {"error": "not found"})
@@ -966,7 +994,7 @@ def make_handler(app: App):
                 return self._json(app.resources_view(168 if "hours=168" in self.path else 24))
             if path == "/api/report":
                 tz = self.path.partition("?")[2].partition("tz=")[2].split("&")[0]
-                return self._json(app.history_report(int(tz) if tz.lstrip("-").isdigit() and len(tz) < 6 else 0))
+                return self._json(app.history_report(tz_minutes(tz)))
             if path == "/api/history":
                 hv = app.history_view()
                 return self._json({"samples": hv["samples"], "source": hv["source"]})
