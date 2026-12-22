@@ -41,7 +41,8 @@ Only the latest release gets fixes.
   admin port never has to be opened. That port has no password and also accepts control
   commands: keep it closed to the network. Node Doctor calls only four fixed read-only paths
   (`info`, `peers`, `upgrades?mode=get` since 0.4.0, `metrics` since 0.4.0), keeps counts,
-  versions, timings and validator agreement numbers, and drops peer addresses and node ids.
+  versions, timings and validator agreement numbers (and, since 0.9.2, the short hash of the quorum set, to
+  notice that the set changed), and drops peer addresses and node ids.
   Since 0.4.0 it also runs `docker exec <container> supervisorctl status` to see whether the
   database, core and Horizon inside the container are running; only names and states are kept.
 - Network view (0.4.0+): the app reads `/ledgers?order=desc&limit=60` and `/fee_stats` from your
@@ -58,9 +59,10 @@ Only the latest release gets fixes.
   maintenance mode, the Nodes list) must carry a header that only the dashboard's own page can
   send, and a matching origin, so another web page open in your browser cannot trigger them.
 - Agent: separate listener, bearer token of at least 24 characters, compared in constant time.
-  Four read-only paths: `GET /api/agent/facts`, `/api/agent/report` (7-day history, 0.6.0+),
-  `/api/agent/summary` (for the Nodes page, 0.7.1+) and `/api/agent/history` (last 24 hours for
-  the main page, 0.9.0+). `POST /api/agent/update` (0.3.3+) leaves the
+  Five read-only paths: `GET /api/agent/facts`, `/api/agent/report` (7-day history, 0.6.0+),
+  `/api/agent/summary` (for the Nodes page, 0.7.1+), `/api/agent/history` (last 24 hours for
+  the main page, 0.9.0+) and `/api/agent/resources` (load, memory, swap and container use for
+  the Trends window, numbers only, 0.9.1+). `POST /api/agent/update` (0.3.3+) leaves the
   same empty request file as Update now, so the Pi Desktop app can update the node. It takes no
   version, URL or command: the root service installs only a newer release from the project's
   GitHub main branch. So the token can read facts and trigger that update, nothing else. Plain

@@ -9,6 +9,7 @@ import time
 
 from .checks import why as checks_why
 
+RES_KEYS = ("load", "mem", "swap", "ccpu", "cmem")
 KEEP_SECONDS = 7 * 24 * 3600
 
 
@@ -38,6 +39,9 @@ class Store:
                 if w:
                     self._db.execute("UPDATE samples SET why = ? WHERE t = ?", (w, t))
         self._db.execute("CREATE TABLE IF NOT EXISTS disks (t REAL, path TEXT, free REAL, total REAL)")
+        # added in 0.9.1: load, memory, swap and the node container's CPU and memory, every 5 minutes
+        self._db.execute("CREATE TABLE IF NOT EXISTS resources"
+                         " (t REAL PRIMARY KEY, load REAL, mem REAL, swap REAL, ccpu REAL, cmem REAL)")
         self._db.commit()
 
     def add(self, report: dict) -> None:
@@ -92,10 +96,72 @@ class Store:
                           "days_left": round(free / use_day, 1) if use_day > 1e6 else None}
         return out
 
+    def add_resources(self, host: dict | None, container: dict | None, now: float | None = None,
+                      every: float = 300.0) -> bool:
+        """Keep one reading of the machine's load, memory and swap and of the node container's
+        CPU and memory per `every` seconds, for the Trends window. Numbers only."""
+        now = time.time() if now is None else now
+        host, container = host or {}, container or {}
+
+        def num(v):
+            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+        load = host.get("load")
+        row = (num(load[0]) if isinstance(load, list) and load else None, num(host.get("mem_used_pct")),
+               num(host.get("swap_used_pct")), num(container.get("cpu_pct")), num(container.get("mem_pct")))
+        if all(v is None for v in row):
+            return False
+        with self._lock:
+            last = self._db.execute("SELECT MAX(t) FROM resources").fetchone()[0]
+            if last is not None and now - last < every:
+                return False
+            self._db.execute("INSERT OR REPLACE INTO resources VALUES (?,?,?,?,?,?)", (now,) + row)
+            self._db.execute("DELETE FROM resources WHERE t < ?", (now - KEEP_SECONDS,))
+            self._db.commit()
+        return True
+
+    def resources(self, hours: int = 24, now: float | None = None, points: int = 288) -> dict:
+        """Readings for the last `hours` (24 or 168), averaged into at most `points` steps, with
+        the average and the peak of each number, and how fast memory use is rising per day
+        (least squares; only once two days of readings exist)."""
+        now = time.time() if now is None else now
+        hours = 168 if hours >= 168 else 24
+        t0 = now - hours * 3600
+        with self._lock:
+            rows = self._db.execute("SELECT t, load, mem, swap, ccpu, cmem FROM resources WHERE t >= ? AND t <= ? ORDER BY t",
+                                    (t0, now)).fetchall()
+        step = hours * 3600 / points
+        buckets: dict = {}
+        for r in rows:
+            buckets.setdefault(int((r[0] - t0) // step), []).append(r)
+        series = []
+        for i in sorted(buckets):
+            got = buckets[i]
+            point = {"t": round(sum(r[0] for r in got) / len(got))}
+            for k, key in enumerate(RES_KEYS, start=1):
+                vals = [r[k] for r in got if r[k] is not None]
+                point[key] = round(sum(vals) / len(vals), 2) if vals else None
+            series.append(point)
+        summary = {}
+        for k, key in enumerate(RES_KEYS, start=1):
+            vals = [r[k] for r in rows if r[k] is not None]
+            if vals:
+                summary[key] = {"avg": round(sum(vals) / len(vals), 2), "max": round(max(vals), 2), "now": round(vals[-1], 2)}
+        rising = {}
+        for k, key in ((2, "mem"), (3, "swap")):
+            pts = [(r[0], r[k]) for r in rows if r[k] is not None]
+            if len(pts) >= 12 and pts[-1][0] - pts[0][0] >= 2 * 86400:
+                n = len(pts)
+                mt, mv = sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n
+                var = sum((p[0] - mt) ** 2 for p in pts)
+                rising[key] = round(sum((p[0] - mt) * (p[1] - mv) for p in pts) / var * 86400, 2) if var else 0.0
+        return {"hours": hours, "now": now, "series": series, "summary": summary, "per_day": rising,
+                "span_s": round(rows[-1][0] - rows[0][0]) if len(rows) > 1 else 0}
+
     def clear(self) -> None:
         """Forget all samples, e.g. after the app is pointed at a different node."""
         with self._lock:
             self._db.execute("DELETE FROM samples")
+            self._db.execute("DELETE FROM resources")
             self._db.commit()
 
     def latest(self) -> dict | None:
