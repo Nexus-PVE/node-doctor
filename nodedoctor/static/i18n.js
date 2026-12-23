@@ -56,6 +56,11 @@ const I18N = (() => {
 
     // system, ledger, container, ports panels
     "load": "tải", "mem": "RAM", "swap": "swap", "disk /": "đĩa /",
+    "swap is full but memory is free: no action needed": "swap đầy nhưng RAM còn trống: không cần xử lý",
+    "Swap in use while memory is free is normal: Linux leaves idle pages there. It matters only when memory is short too.":
+      "Swap được dùng trong khi RAM còn trống là bình thường: Linux để các trang nhớ nhàn rỗi ở đó. Chỉ đáng lo khi RAM cũng thiếu.",
+    "idle pages parked on disk; high use matters only when memory is short too":
+      "các trang nhớ nhàn rỗi được đưa ra đĩa; mức dùng cao chỉ đáng lo khi RAM cũng thiếu",
     "status": "trạng thái", "this node": "node này", "mainnet": "mainnet", "behind": "chậm", "last close": "đóng lần cuối",
     "protocol": "giao thức", "upgrade": "nâng cấp", "ingest lag": "độ trễ ingest", "core": "core", "horizon": "horizon",
     "name": "tên", "state": "trạng thái", "up": "uptime", "restarts": "restart", "cpu": "cpu", "errors": "lỗi", "image": "image",
