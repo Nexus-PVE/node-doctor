@@ -49,6 +49,15 @@ function dur(sec) {
 }
 const kv = (dl, rows) => dl.replaceChildren(...rows.flatMap(([k, v, cls]) => [el("dt", {}, k), el("dd", cls ? { class: cls } : {}, v)]));
 const level = (pct, warn, fail) => (pct >= fail ? "fail" : pct >= warn ? "warn" : "ok");
+// Full swap is only a problem when memory is short too: Linux leaves idle pages in swap long
+// after the pressure has gone. So the swap bar takes the calmer of its own level and memory's.
+function swapLevel(swapPct, memPct) {
+  const rank = { ok: 0, warn: 1, fail: 2 };
+  const own = level(swapPct, 50, 85);
+  if (typeof memPct !== "number") return own;
+  const mem = level(memPct, 85, 95);
+  return rank[mem] < rank[own] ? mem : own;
+}
 
 let nextCheck = 0, skew = 0, lastFacts = null, loading = false;
 function setLive(state, text) {
@@ -177,17 +186,18 @@ function renderDetails(r) {
   for (const [k, v, cls] of rows) dl.append(el("dt", {}, k), el("dd", cls ? { title: v, class: cls } : { title: v }, v));
 }
 
-function meter(label, pct, text, warn = 80, fail = 92) {
+function meter(label, pct, text, warn = 80, fail = 92, lvl = null) {
   const row = el("div", { class: "meter", role: "meter", "aria-label": label, "aria-valuemin": "0",
     "aria-valuemax": "100", "aria-valuenow": String(Math.round(pct)) });
   const bar = el("div", { class: "bar" });
-  const fill = el("span", { class: level(pct, warn, fail) });
+  const fill = el("span", { class: lvl || level(pct, warn, fail) });
   fill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
   bar.append(fill);
   row.append(el("span", { class: "dim" }, label), bar, el("span", { class: "val" }, text));
   return row;
 }
 
+let swapCalm = "";
 function renderSystem(s) {
   const box = $("system");
   box.replaceChildren();
@@ -204,7 +214,15 @@ function renderSystem(s) {
       box.append(meter("load", pct, `${h.load[0].toFixed(2)} /${h.cpus}`, 70, 100));
     }
     if (h.mem_used_pct !== undefined) box.append(meter("mem", h.mem_used_pct, `${h.mem_used_pct.toFixed(0)}% ${gb(h.mem_total)}`, 85, 95));
-    if (h.swap_used_pct !== undefined) box.append(meter("swap", h.swap_used_pct, `${h.swap_used_pct.toFixed(0)}% ${gb(h.swap_total)}`, 50, 85));
+    if (h.swap_used_pct !== undefined) {
+      const lvl = swapLevel(h.swap_used_pct, h.mem_used_pct);
+      const row = meter("swap", h.swap_used_pct, `${h.swap_used_pct.toFixed(0)}% ${gb(h.swap_total)}`, 50, 85, lvl);
+      if (lvl === "ok" && h.swap_used_pct >= 50) {
+        swapCalm = h.swap_used_pct >= 85 ? "swap is full but memory is free: no action needed" : "";
+        row.title = I18N.t("Swap in use while memory is free is normal: Linux leaves idle pages there. It matters only when memory is short too.");
+      } else swapCalm = "";
+      box.append(row);
+    } else swapCalm = "";
   }
   for (const d of (f && f.disks) || []) {
     const name = d.path === "/" ? "disk /" : "data";
@@ -214,6 +232,7 @@ function renderSystem(s) {
   if (f && f.clock && f.clock.synced !== undefined && f.clock.synced !== null) line.push(`clock ${f.clock.synced ? "synced (NTP)" : "NOT synced"}`);
   if (h && h.uptime_s) line.push(`up ${dur(h.uptime_s)}`);
   if (line.length) box.append(el("p", { class: "dim small" }, line.join(" · ")));
+  if (h && swapCalm) box.append(el("p", { class: "dim small" }, swapCalm));
 }
 
 function renderContainer(s) {
@@ -714,7 +733,7 @@ function openHistory() {
 const TREND = [
   { key: "load", title: "load", unit: "", note: "processes wanting the CPU; steady above the core count means the machine is too busy" },
   { key: "mem", title: "memory", unit: "%", top: 100, warn: 90 },
-  { key: "swap", title: "swap", unit: "%", top: 100, warn: 60 },
+  { key: "swap", title: "swap", unit: "%", top: 100, note: "idle pages parked on disk; high use matters only when memory is short too" },
   { key: "ccpu", title: "container CPU", unit: "%", note: "100% is one full core" },
   { key: "cmem", title: "container memory", unit: "%", top: 100, warn: 90 },
 ];

@@ -23,6 +23,10 @@ available in Vietnamese: [screenshot](docs/screenshot-vi.png).
 
 ## What's new
 
+- **0.9.6** The swap bar no longer turns red just because swap is full. Linux leaves idle pages
+  in swap long after memory has become free again, so the bar now follows memory: green while
+  memory is free (with a short note when swap is full), orange or red only when memory is short
+  too. Trends no longer marks a swap peak as a warning.
 - **0.9.5** Fix: a malformed time-zone value in a history request (for example `tz=--5`) made the
   agent close the connection without an answer, and the dashboard answer with an error. It now
   counts as UTC. The agent answers any unexpected error with a short 500 instead of silence.
@@ -301,7 +305,8 @@ this copy's own history.
 has been over the last 24 hours or 7 days: load against the number of cores, memory, swap, and the
 node container's CPU and memory, each with its current, average and peak value. Node Doctor takes
 one reading every 5 minutes and keeps 7 days. When memory or swap use has been climbing by a point
-or more a day for at least two days, the window says so. The readings need the native Linux install
+or more a day for at least two days, the window says so. Swap being full is not a warning by
+itself: it matters only when memory is short too (0.9.6). The readings need the native Linux install
 (they come from `/proc` and the read-only helper). The Pi Desktop copy shows the Linux node's own
 readings; the node must run 0.9.1 or newer.
 
